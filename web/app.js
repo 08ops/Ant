@@ -1,0 +1,2101 @@
+/* Ant: front end. Plain JS, no build step. The server returns the whole state after every change. */
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const push = (map, k, v) => { const a = map.get(k); a ? a.push(v) : map.set(k, [v]); };
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TABS = ['path', 'journal', 'story', 'resources'];
+// links saved before renames
+const OLD_TABS = { steps: 'path', tunnel: 'path', plan: 'path', log: 'journal', history: 'journal' };
+// entries Ant writes by itself (start, side project, step done, finish, plan)
+const AUTO_KINDS = ['create', 'branch', 'merge', 'milestone', 'finish', 'plan'];
+
+const S = {
+  st: null, I: null, route: parseRoute(),
+  sel: {},            // goalId -> selected step id
+  modal: null,
+  skip: new Set(),    // tasks skipped on Today (until the page reloads)
+  justDone: null,     // task just finished from Today: offer to document it
+  jview: {},          // goalId -> journal view: 'written' or 'all'
+};
+
+// ------------------------------------------------------------------ formatting
+
+function fmtMin(m) {
+  m = Math.round(m || 0);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h}h ${r}m` : `${h}h`;
+}
+const fmtH = m => { const h = (m || 0) / 60; return (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10) + 'h'; };
+const pct = p => Math.round((p || 0) * 100) + '%';
+const dateOf = s => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (s, n) => { const d = dateOf(s); d.setDate(d.getDate() + n); return isoOf(d); };
+const daysBetween = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function fmtDate(s, withYear) {
+  if (!s) return '';
+  const d = dateOf(s);
+  const y = withYear || d.getFullYear() !== dateOf(S.st.today).getFullYear() ? `, ${d.getFullYear()}` : '';
+  return `${MON[d.getMonth()]} ${d.getDate()}${y}`;
+}
+function fmtDay(s) {
+  const n = daysBetween(S.st.today, s);
+  if (n === 0) return 'Today';
+  if (n === 1) return 'Tomorrow';
+  if (n === -1) return 'Yesterday';
+  if (n > 1 && n < 7) return WD[dateOf(s).getDay()];
+  return fmtDate(s);
+}
+const longDay = s => `${WD[dateOf(s).getDay()]}, ${fmtDate(s)}`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// markdown for write-ups and stories: "#" headings, paragraphs, "- " and "1. " lists, "> " quotes, **bold**, *italic*,
+// `code`, [links](https://…), and photos on a line of their own as ![caption](photo:ID). Everything is escaped first.
+// o.photo(id, caption) draws a photo; o.shift moves headings down (a "#" in a journal card is not a page title).
+function md(text, o = {}) {
+  const inline = s => esc(s)
+    .replace(/!\[[^\]]*\]\(photo:\d+\)/g, '')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?!\w)/g, '$1<i>$2</i>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const out = [];
+  let para = [], list = null, quote = [];
+  const endPara = () => { if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; };
+  const endList = () => { if (list) out.push(`<${list.t}>${list.items.map(x => `<li>${inline(x)}</li>`).join('')}</${list.t}>`); list = null; };
+  const endQuote = () => { if (quote.length) out.push(`<blockquote>${quote.map(inline).join('<br>')}</blockquote>`); quote = []; };
+  const endAll = () => { endPara(); endList(); endQuote(); };
+  for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+    const line = raw.trim();
+    let m;
+    if (!line) { endAll(); continue; }
+    if ((m = line.match(/^!\[([^\]]*)\]\(photo:(\d+)\)$/))) { endAll(); if (o.photo) out.push(o.photo(+m[2], m[1])); continue; }
+    if ((m = line.match(/^(#{1,4})\s+(.+)$/))) { endAll(); const h = Math.min(5, m[1].length + (o.shift || 0)); out.push(`<h${h}>${inline(m[2])}</h${h}>`); continue; }
+    if ((m = line.match(/^>\s?(.*)$/))) { endPara(); endList(); quote.push(m[1]); continue; }
+    const ul = line.match(/^[-*•]\s+(.*)$/), ol = line.match(/^\d+[.)]\s+(.*)$/);
+    if (ul || ol) {
+      endPara(); endQuote();
+      const t = ul ? 'ul' : 'ol';
+      if (list && list.t !== t) endList();
+      (list = list || { t, items: [] }).items.push((ul || ol)[1]);
+      continue;
+    }
+    endList(); endQuote();
+    para.push(line);
+  }
+  endAll();
+  return out.join('');
+}
+
+// ------------------------------------------------------------------ data
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Ant': '1' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data;
+  try { data = await res.json(); } catch { data = { error: `Server error (${res.status})` }; }
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (data.state) setState(data.state, method !== 'GET');
+  return data;
+}
+
+function index(st) {
+  const I = {
+    goal: new Map(), ms: new Map(), task: new Map(), res: new Map(), commit: new Map(), taskEntry: new Map(), photo: new Map(),
+    kids: new Map(), msBy: new Map(), tasksBy: new Map(), tasksByMs: new Map(), resBy: new Map(),
+  };
+  st.goals.forEach(g => { I.goal.set(g.id, g); push(I.kids, g.parent_id || 0, g); });
+  st.milestones.forEach(m => { I.ms.set(m.id, m); push(I.msBy, m.goal_id, m); });
+  st.tasks.forEach(t => {
+    I.task.set(t.id, t); push(I.tasksBy, t.goal_id, t);
+    if (t.milestone_id) push(I.tasksByMs, t.milestone_id, t);
+  });
+  st.resources.forEach(r => { I.res.set(r.id, r); push(I.resBy, r.goal_id, r); });
+  st.commits.forEach(c => {
+    I.commit.set(c.id, c);
+    (c.photos || []).forEach((p, i) => I.photo.set(p.id, { p, c: c.id, i }));
+    if (c.kind === 'task' && c.task_id && !I.taskEntry.has(c.task_id)) I.taskEntry.set(c.task_id, c);
+  });
+  return I;
+}
+
+function setState(st, changed) {
+  const prev = S.st;
+  S.st = st;
+  S.I = index(st);
+  applyLook(st.look);
+  render();
+  if (changed && prev) celebrate(prev, st);
+}
+
+const goalOf = id => S.I.goal.get(+id);
+const kidsOf = id => S.I.kids.get(id) || [];
+const chambersOf = id => S.I.msBy.get(id) || [];
+const tasksOfMs = id => (S.I.tasksByMs.get(id) || []).filter(t => t.status !== 'dropped');
+const rootOf = g => (g.parent_id ? rootOf(goalOf(g.parent_id)) : g);
+const isOpen = g => g.status === 'active' || g.status === 'paused';
+const treeIds = g => [g.id, ...kidsOf(g.id).flatMap(k => treeIds(k))];
+
+function openGoals() {
+  const out = [];
+  const walk = (g, depth) => { if (isOpen(g)) { out.push([g, depth]); kidsOf(g.id).forEach(k => walk(k, depth + 1)); } };
+  kidsOf(0).forEach(g => walk(g, 0));
+  return out;
+}
+
+// ------------------------------------------------------------------ routing
+
+function parseRoute() {
+  const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
+  if (a === 'today') return { view: 'today' };
+  if (a === 'g' && /^\d+$/.test(b || '')) return { view: 'goal', id: +b, tab: TABS.includes(c) ? c : OLD_TABS[c] || 'path' };
+  return { view: 'hill' };
+}
+window.addEventListener('hashchange', () => {
+  const prev = S.route;
+  S.route = parseRoute();
+  S.enter = prev.view !== S.route.view || prev.id !== S.route.id;
+  render();
+  $('#main').scrollTop = 0;
+});
+const go = hash => { if (location.hash === hash) render(); else location.hash = hash; };
+
+// ------------------------------------------------------------------ icons
+
+const ICON = {
+  ant: '<svg viewBox="0 0 32 32" class="ant-mark" aria-hidden="true"><g fill="currentColor"><ellipse cx="9" cy="17" rx="6" ry="4.3"/><ellipse cx="16.5" cy="17" rx="3" ry="2.4"/><circle cx="23" cy="16" r="3.4"/></g><g stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"><path d="M15 17l-3-6M15 17l-3 7M17 17l0-7M17 17l0 8M18 17l3-5M18 17l3 7M25 13.5l3-5M26 15l4-2"/></g></svg>',
+  spark: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 1.5l1.6 4.2 4.4 1.3-4.4 1.4L8 14.5 6.4 8.4 2 7l4.4-1.3z" fill="currentColor"/></svg>',
+  edit: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 13l1-3.5L11 2.5l2.5 2.5L6.5 12z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  check: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  up: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  down: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  left: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  right: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  x: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  back: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M7 3L2.5 7.5 7 12M3 7.5h7a3.5 3.5 0 010 7H8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  sun: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="2.8" fill="currentColor"/><path d="M8 1.2v1.8M8 13v1.8M1.2 8H3M13 8h1.8M3.2 3.2l1.3 1.3M11.5 11.5l1.3 1.3M3.2 12.8l1.3-1.3M11.5 4.5l1.3-1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  hill: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M1 13.5h14M2.6 13.5C4 8.5 5.6 4.5 8 4.5s4 4 5.4 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M8 4.5v4.2l-2.3 2.4M8 8.7l2.3 2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  flame: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8.3 1.2c.4 2.6 4.2 4.3 4.2 8a4.5 4.5 0 01-9 0c0-2 1.1-3.4 2.2-4.2-.1 1.4.4 2.5 1.4 2.9C6.8 5.6 7.4 3.2 8.3 1.2z" fill="currentColor"/></svg>',
+  clock: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.6V8l2.4 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  more: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="3.3" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="12.7" cy="8" r="1.5" fill="currentColor"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.8 4.4h10.4M6.2 4.4V2.8h3.6v1.6M4.4 4.4l.7 9.2h5.8l.7-9.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  gear: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  next: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  camera: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2 5.2h2.6L5.8 3.4h4.4l1.2 1.8H14v7.6H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+  pen: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.5 13.5h11M4 10.5l7-7 2 2-7 7H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  journal: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3.5 2h8.2a1 1 0 011 1v10a1 1 0 01-1 1H3.5zM3.5 2v12M6 5.2h4.4M6 7.8h4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  copy: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 10.6V3.6A1.1 1.1 0 014.1 2.5h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  flag: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3.5 14.5V2.2M3.5 2.6h8.5l-2 3 2 3H3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bolt: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M9.2 1.2L3 9h4.3l-.6 5.8L13 7H8.6z" fill="currentColor"/></svg>',
+  download: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 2v8.2M4.6 7l3.4 3.4L11.4 7M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  book: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M1.8 3.4c2.1-1 4.2-1 6.2.6 2-1.6 4.1-1.6 6.2-.6v9.4c-2.1-1-4.2-1-6.2.6-2-1.6-4.1-1.6-6.2-.6zM8 4v9.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  side: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M5 2v12M5 6.5c0 2.5 6 1.5 6 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="11" cy="12" r="1.8" fill="currentColor"/></svg>',
+  play: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="1.8" y="3" width="12.4" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.6 5.8v4.4L10.4 8z" fill="currentColor"/></svg>',
+  doc: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4 1.8h5.4L12.5 5v9.2H4zM9.2 1.8V5.2h3.3M6 8h4.6M6 10.6h4.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  tool: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M10.2 2.2a3.2 3.2 0 00-3.6 4.3L2.4 10.7a1.4 1.4 0 002 2l4.2-4.2a3.2 3.2 0 004.3-3.6l-1.9 1.9-1.8-.5-.5-1.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  cap: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 3L1.2 6.2 8 9.4l6.8-3.2zM4 7.6v3.2c1.2 1.3 2.5 1.9 4 1.9s2.8-.6 4-1.9V7.6M14.8 6.2v4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+};
+
+const KIND_LABEL = { field: 'Field', course: 'Course', project: 'Project', habit: 'Practice' };
+const PACE = {
+  on_track: ['good', '✓'], ready: ['good', '✓'], done: ['good', '✓'],
+  tight: ['warn', '!'], no_time: ['warn', '!'],
+  behind: ['crit', '▼'], overdue: ['crit', '▼'],
+  no_target: ['neutral', '◷'], empty: ['neutral', '○'], paused: ['neutral', '‖'],
+};
+
+function paceHTML(g) {
+  const p = g.stats.pace;
+  const [cls, icon] = PACE[p.state] || ['neutral', '·'];
+  let tip = `${g.hours_per_week} h/week.`;
+  if (p.finish) tip += ` At ${fmtMin(g.stats.daily_min)} a day you finish around ${fmtDate(p.finish, true)}.`;
+  if (g.target_date && p.need_hpw != null) tip += ` Your target, ${fmtDate(g.target_date, true)}, needs about ${p.need_hpw} h/week.`;
+  if (p.state === 'empty') tip = 'Plan some steps so Ant can line up your tasks.';
+  if (p.state === 'no_time') tip = 'Side projects are using all of this goal\'s hours. Raise its hours per week in Edit goal.';
+  return `<span class="pace ${cls}" data-tip="${esc(tip)}"><i>${icon}</i>${esc(p.label)}</span>`;
+}
+
+const bar = (p, color) => `<span class="bar"><span style="width:${Math.max(0, Math.min(100, (p || 0) * 100))}%;background:${color}"></span></span>`;
+const fmtNum = n => (Math.round((n || 0) * 100) / 100).toLocaleString();
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const ring = (p, inner = '', cls = '') => `<span class="xring${cls}" style="--p:${Math.max(0, Math.min(1, p || 0))}">${inner}</span>`;
+
+// a goal's own mark: its emoji if it has one, otherwise a dot in its colour
+const mark = g => (g.icon ? `<span class="gicon" aria-hidden="true">${esc(g.icon)}</span>` : `<span class="dot" style="background:${g.color}"></span>`);
+
+// what a goal counts besides time, e.g. "120 / 300 pages", "14 problems"
+const trackedHTML = g => (g.trackers || []).map(t => `<span class="trk"><b>${fmtNum(t.total)}</b>${t.target ? ` / ${fmtNum(t.target)}` : ''} ${esc(t.name)}${t.target ? bar(t.total / t.target, g.color) : ''}</span>`).join('');
+
+// ------------------------------------------------------------------ appearance
+
+// accent colours: all mid-light, so dark text on them stays readable
+const ACCENTS = { amber: '#e8a54b', blue: '#5aa2f0', green: '#35b97f', pink: '#e86fa3', violet: '#a08ff2', coral: '#ef7d5b' };
+// goal colours, in the order new goals get them (validated as distinct for colour-blind readers)
+const PALETTE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+
+function applyLook(look) {
+  if (!look) return;
+  const root = document.documentElement;
+  root.dataset.theme = look.theme === 'dark' ? 'dark' : 'light';
+  root.style.setProperty('--amber', ACCENTS[look.accent] || ACCENTS.amber);
+  root.style.setProperty('--zoom', ((+look.size || 100) / 100).toString());
+  try { localStorage.setItem('ant-look', JSON.stringify(look)); } catch {}
+}
+// apply the last look straight away, so the page doesn't flash the default theme while loading
+try { applyLook(JSON.parse(localStorage.getItem('ant-look'))); } catch {}
+
+// ------------------------------------------------------------------ render
+
+let enterT;
+
+function render() {
+  if (!S.st) return;
+  if (S.route.view === 'goal' && !goalOf(S.route.id)) { location.hash = '#/hill'; return; }
+  const main = $('#main');
+  const y = main.scrollTop;
+  if (S.enter && !REDUCED) {           // fade the new page in once, on navigation only
+    S.enter = false;
+    main.classList.remove('enter');
+    void main.offsetWidth;
+    main.classList.add('enter');
+    clearTimeout(enterT);
+    enterT = setTimeout(() => main.classList.remove('enter'), 500);
+  }
+  $('#side').innerHTML = renderSide();
+  const view = S.route.view;
+  main.innerHTML = `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
+  mountHill();
+  main.scrollTop = y;
+  document.title = view === 'goal' ? `${goalOf(S.route.id).title} · Ant` : view === 'today' ? 'Today · Ant' : 'Ant';
+}
+
+// ---------------------------------------------------------------- sidebar
+
+function renderSide() {
+  const xp = S.st.xp;
+  const open = todayItems().filter(x => !x.done).length;
+  const roots = kidsOf(0);
+  const active = roots.filter(g => g.status === 'active');
+  const group = (label, list) => list.length ? `<div class="side-head">${label}</div>${list.map(g => treeItem(g, 0)).join('')}` : '';
+  const nav = (hash, icon, label, on, extra = '') => `<a class="nav-item${on ? ' on' : ''}" href="${hash}">${icon}<span>${label}</span>${extra}</a>`;
+  return `
+    <a class="brand" href="#/hill"><img class="brand-logo" src="favicon.svg" alt="" width="28" height="28"><span>ant</span></a>
+    <a class="xp-mini" href="#/today" data-tip="Points today toward your daily goal of ${xp.goal}">
+      ${ring(xp.today / xp.goal, '', ' sm')}<span><b>${xp.today}</b> / ${xp.goal} XP</span>
+      <span class="streak${S.st.streak ? '' : ' off'}">${ICON.flame}${S.st.streak}</span></a>
+    <nav class="nav">
+      ${nav('#/hill', ICON.hill, 'Colony', S.route.view === 'hill')}
+      ${nav('#/today', ICON.sun, 'Today', S.route.view === 'today', open ? `<span class="count" data-tip="Tasks left today">${open}</span>` : '')}
+    </nav>
+    <div class="side-head">Goals<button class="icon-btn" data-act="new-goal" data-tip="New goal (N)" aria-label="New goal">${ICON.plus}</button></div>
+    <div class="tree">${active.map(g => treeItem(g, 0)).join('') || '<p class="side-empty">No goals yet.</p>'}
+      ${group('Paused', roots.filter(g => g.status === 'paused'))}
+      ${group('Finished', roots.filter(g => g.status === 'done' || g.status === 'archived'))}</div>
+    <div class="side-foot">
+      <button class="btn block" data-act="entry">${ICON.camera} Add to journal <kbd>J</kbd></button>
+      <div class="foot-links">
+        <button class="link" data-act="settings">${ICON.gear} Settings${S.st.ai.configured ? '' : '<i class="dot-s" data-tip="Add a free Gemini key for AI help"></i>'}</button>
+        <a href="/api/export" download="ant-export.json" data-tip="Download everything as a file">Export</a>
+      </div>
+    </div>`;
+}
+
+function treeItem(g, depth) {
+  const kids = kidsOf(g.id).filter(isOpen);
+  const on = S.route.view === 'goal' && S.route.id === g.id;
+  return `<a class="tree-item${on ? ' on' : ''}" href="#/g/${g.id}" style="--d:${depth}">${mark(g)}<span class="t">${esc(g.title)}</span></a>
+    ${kids.map(k => treeItem(k, depth + 1)).join('')}`;
+}
+
+// ---------------------------------------------------------------- colony (home)
+
+function renderHill() {
+  const st = S.st;
+  const roots = kidsOf(0).filter(g => g.status !== 'archived');
+  if (!roots.length) {
+    return `
+      <header class="head"><div><h1>Your colony</h1><p class="sub">Every goal you take on digs a tunnel in this hill.</p></div></header>
+      <section class="hill-wrap" data-hill></section>
+      <div class="empty">
+        <h2>Start with one goal</h2>
+        <p>Describe what you want to learn or build, or paste a plan you made with Claude. Ant splits it into small tasks,
+        and as you go you add photos and notes that AI turns into a journal of the whole thing.</p>
+        <div class="row"><button class="btn primary" data-act="new-goal">${ICON.plus} New goal</button><button class="btn" data-act="load-sample">Try a sample</button></div>
+      </div>`;
+  }
+  const open = roots.filter(isOpen), closed = roots.filter(g => !isOpen(g));
+  const weekMin = st.goals.reduce((a, g) => a + g.stats.minutes_week, 0);
+  const bits = [`Level ${st.xp.level}`, `${plural(open.length, 'goal')} going`, `${fmtH(weekMin)} this week`];
+  if (st.streak > 1) bits.push(`${st.streak} days in a row`);
+  return `
+    <header class="head">
+      <div><h1>Your colony</h1><p class="sub">${bits.join(' · ')}</p></div>
+      <button class="btn" data-act="new-goal">${ICON.plus} New goal</button>
+    </header>
+    ${homeNext()}
+    <section class="hill-wrap" data-hill></section>
+    <div class="hill-key"><span><i class="k-done"></i>finished step</span><span><i class="k-now"></i>where you are</span><span><i class="k-todo"></i>still to dig</span>
+      <span class="hk-note">Ants show where you worked this week. Click a room to open that step.</span></div>
+    ${open.length ? `<section class="section"><h2>Goals</h2><div class="gcards">${open.map(goalCard).join('')}</div></section>` : ''}
+    ${closed.length ? `<section class="section"><h2>Finished</h2><div class="gcards">${closed.map(goalCard).join('')}</div></section>` : ''}`;
+}
+
+function goalCard(g) {
+  const st = g.stats;
+  const cur = st.current_milestone_id ? S.I.ms.get(st.current_milestone_id) : null;
+  const kids = kidsOf(g.id).filter(isOpen);
+  const line = !isOpen(g) ? `Finished ${fmtDate(g.finished_at)}` : cur ? `Now: ${esc(cur.title)}` : chambersOf(g.id).length ? 'Every step is done' : 'No steps yet: open it to plan them';
+  return `<a class="gcard" href="#/g/${g.id}" style="--c:${g.color}">
+      <span class="gc-top">${mark(g)}<b>${esc(g.title)}</b></span>
+      <span class="gc-now">${line}${kids.length ? ` · ${plural(kids.length, 'side project')}` : ''}</span>
+      <span class="gc-foot">${bar(st.progress, g.color)}<span class="gc-pct">${pct(st.progress)}</span>${isOpen(g) ? paceHTML(g) : ''}</span>
+    </a>`;
+}
+
+function colonyData() {
+  const line = g => {
+    const ms = chambersOf(g.id);
+    const cur = g.stats.current_milestone_id;
+    return {
+      id: g.id, title: g.icon ? `${g.icon} ${g.title}` : g.title, color: g.color, status: g.status, progress: g.stats.progress,
+      ants: Math.min(6, g.stats.commits_week),
+      chambers: ms.map(m => ({
+        id: m.id,
+        state: m.status === 'done' ? 'done' : (m.id === cur && g.status === 'active' ? 'current' : 'todo'),
+        tip: `${m.title} · ${m.status === 'done' ? 'done ' + fmtDate(m.done_at) : `${m.stats.tasks_done}/${m.stats.tasks_total} tasks`}`,
+      })),
+    };
+  };
+  return kidsOf(0).filter(g => g.status !== 'archived').map(g => {
+    const ms = chambersOf(g.id);
+    const L = line(g);
+    L.branches = kidsOf(g.id).filter(b => b.status !== 'archived').map(b => ({
+      ...line(b),
+      forkIdx: ms.findIndex(m => m.id === b.fork_milestone_id),
+      mergeIdx: ms.findIndex(m => m.id === b.merge_milestone_id),
+    }));
+    return L;
+  });
+}
+
+function mountHill() {
+  const box = $('[data-hill]');
+  if (!box) return;
+  const st = S.st;
+  const todayMin = st.goals.reduce((a, g) => a + g.stats.minutes_today, 0);
+  const nxt = nextUp();
+  box.innerHTML = Hill.colony(colonyData(), Math.max(320, box.clientWidth), {
+    reduced: REDUCED, minHeight: 300, level: st.xp.level,
+    sign: { title: `Level ${st.xp.level}`, sub: `${st.xp.total} XP` },
+    surfaceAnts: st.xp.today ? 2 : st.streak ? 1 : 0, shaftAnts: todayMin ? 2 : 0,
+    focus: nxt ? nxt.goal_id : null,
+  });
+}
+let resizeT;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(mountHill, 120); });
+
+// ---------------------------------------------------------------- today
+
+// today's list: tasks carried over from earlier days first, then the ones planned for today, then what you finished
+function todayItems() {
+  const st = S.st;
+  const items = (st.schedule[st.today] || [])
+    .map(e => ({ task: S.I.task.get(e.task_id), goal: goalOf(e.goal_id), minutes: e.minutes, of: e.of, carried: !!e.carried, done: false }))
+    .filter(x => x.task && x.goal);
+  items.sort((a, b) => b.carried - a.carried);
+  for (const id of st.done_today) {
+    const t = S.I.task.get(id);
+    if (t && !items.some(x => x.task.id === id)) items.push({ task: t, goal: goalOf(t.goal_id), minutes: t.est_min, of: t.est_min, done: true });
+  }
+  return items.filter(x => x.task && x.goal);
+}
+
+// the one task to do next: today's list first, otherwise the current step of any active goal
+function nextUp() {
+  const today = todayItems().filter(x => !x.done && !S.skip.has(x.task.id));
+  if (today.length) return today[0].task;
+  for (const [g] of openGoals()) {
+    if (g.status !== 'active') continue;
+    const ms = chambersOf(g.id);
+    const ordered = [...ms.filter(m => m.id === g.stats.current_milestone_id), ...ms.filter(m => m.status !== 'done' && m.id !== g.stats.current_milestone_id)];
+    for (const m of ordered) {
+      const t = tasksOfMs(m.id).find(t => t.status === 'todo' && !S.skip.has(t.id));
+      if (t) return t;
+    }
+  }
+  return null;
+}
+
+const entriesWord = n => (n === 1 ? '1 entry' : `${n} entries`);
+const carryWord = d => { const n = daysBetween(d, S.st.today); return n === 1 ? 'from yesterday' : n < 7 ? `from ${WD[dateOf(d).getDay()]}` : `from ${fmtDate(d)}`; };
+
+// the one place to type a new task: it goes on today's list, into the goal's current step
+function quickAdd(compact) {
+  const goals = openGoals().filter(([g]) => g.status === 'active');
+  if (!goals.length) return '';
+  const nxt = nextUp();
+  const sel = goals.some(([g]) => g.id === S.qaGoal) ? S.qaGoal : nxt && goals.some(([g]) => g.id === nxt.goal_id) ? nxt.goal_id : goals[0][0].id;
+  return `<form class="quick-add${compact ? ' compact' : ''}" data-form="quick-task">
+      <span class="qa-plus" aria-hidden="true">${ICON.plus}</span>
+      <input name="title" placeholder="Add a task for today…" autocomplete="off" aria-label="New task for today" maxlength="200">
+      <select name="goal" aria-label="Goal it belongs to">${goals.map(([g, depth]) => `<option value="${g.id}"${g.id === sel ? ' selected' : ''}>${depth ? '↳ ' : ''}${esc(g.icon ? g.icon + ' ' : '')}${esc(g.title)}</option>`).join('')}</select>
+      <label class="qa-min"><input name="est" type="number" min="5" max="600" step="5" value="30" aria-label="Minutes"><span>min</span></label>
+      <button class="btn primary">Add</button>
+    </form>`;
+}
+
+// on the colony page: the one thing to do next, and the box to add a task
+function homeNext() {
+  const t = nextUp();
+  const qa = quickAdd(true);
+  if (!t) {
+    return qa ? `<section class="home-next quiet"><div class="hn-main"><span class="hn-k">Next up</span><b class="hn-t">Nothing planned right now</b>
+      <span class="hn-m">Add a task below, or open a goal and plan more steps.</span></div></section>${qa}` : '';
+  }
+  const g = goalOf(t.goal_id);
+  const m = t.milestone_id ? S.I.ms.get(t.milestone_id) : null;
+  return `<section class="home-next" style="--c:${g.color}">
+      <div class="hn-main"><span class="hn-k">Next up</span>
+        <b class="hn-t">${esc(t.title)}</b>
+        <span class="hn-m"><a href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>${m ? `<span>· ${esc(m.title)}</span>` : ''}<span>· ${fmtMin(t.est_min)}</span></span></div>
+      <div class="hn-a"><button class="btn primary big" data-act="next-done" data-id="${t.id}">${ICON.check} Done</button>
+        <a class="btn big" href="#/today">Today's list</a></div>
+    </section>${qa}`;
+}
+
+function xpCard() {
+  const xp = S.st.xp, streak = S.st.streak;
+  const met = xp.today >= xp.goal;
+  const lvlP = (xp.total - xp.floor) / Math.max(1, xp.next - xp.floor);
+  const top = Math.max(xp.goal, ...xp.week.map(d => d.xp));
+  const week = xp.week.map(d => {
+    const h = Math.round((d.xp / top) * 40);         // bar height in px; the tallest day fills the 40 px track
+    const lbl = d.day === S.st.today ? 'Today' : WD[dateOf(d.day).getDay()];
+    return `<span class="wk${d.xp >= xp.goal ? ' met' : ''}" data-tip="${esc(`${lbl}: ${d.xp} XP${d.xp >= xp.goal ? ', goal met' : ''}`)}"><i style="height:${Math.max(d.xp ? 3 : 0, h)}px"></i><em>${lbl.charAt(0)}</em></span>`;
+  }).join('');
+  return `<section class="xp-card">
+      <div class="xp-goal">${ring(xp.today / xp.goal, `<b>${xp.today}</b><small>of ${xp.goal}</small>`, ' lg')}
+        <div><b>Daily goal</b><span>${met ? 'Reached. Nice work.' : `${xp.goal - xp.today} XP to go`}</span></div></div>
+      <div class="xp-stat"><span class="xp-flame${streak ? '' : ' off'}">${ICON.flame}</span>
+        <div><b>${streak ? `${plural(streak, 'day')} in a row` : 'No streak yet'}</b><span>${streak ? 'Keep it going today' : 'Meet your goal to start one'}</span></div></div>
+      <div class="xp-lvl"><b>Level ${xp.level}</b><span>${xp.total} XP · ${xp.next - xp.total} to level ${xp.level + 1}</span>${bar(lvlP, 'var(--amber)')}</div>
+      <div class="xp-week" aria-label="Points over the last 7 days">${week}</div>
+    </section>`;
+}
+
+function nextCard() {
+  // just finished something from here: offer to document it before moving on
+  if (S.justDone) {
+    const t = S.I.task.get(S.justDone);
+    const c = t && S.I.taskEntry.get(t.id);
+    if (t && t.status === 'done' && c && !c.doc) {
+      const g = goalOf(t.goal_id);
+      return `<section class="next done" style="--c:${g.color}">
+          <div class="next-k">${ICON.check} Done: ${esc(t.title)}</div>
+          <h2 class="next-t">How did it go?</h2>
+          <p class="next-p">Add a photo, a screenshot or a few rough words, and it goes in your journal${S.st.ai.configured ? '. Gemini can write it up for you' : ''}. <b>+15 XP</b></p>
+          <div class="next-a"><button class="btn primary big" data-act="doc-task" data-id="${t.id}">${ICON.camera} Document it</button>
+            <button class="btn ghost big" data-act="next-continue">Next task ${ICON.next}</button></div>
+        </section>`;
+    }
+    S.justDone = null;
+  }
+  const t = nextUp();
+  if (!t) {
+    const any = S.st.goals.some(isOpen);
+    return `<section class="next quiet">
+        <div class="next-k">Next up</div>
+        <h2 class="next-t">${any ? 'Nothing left on your list' : 'No goals yet'}</h2>
+        <p class="next-p">${any ? 'Add a task above, plan more steps in a goal, or write about what you did.' : 'Create a goal, describe what you want, and Ant breaks it into small tasks.'}</p>
+        <div class="next-a">${any ? `<button class="btn primary" data-act="entry">${ICON.camera} Add to journal</button>` : `<button class="btn primary" data-act="new-goal">${ICON.plus} New goal</button><button class="btn" data-act="load-sample">Try a sample</button>`}</div>
+      </section>`;
+  }
+  const g = goalOf(t.goal_id);
+  const m = t.milestone_id ? S.I.ms.get(t.milestone_id) : null;
+  const left = m ? tasksOfMs(m.id).filter(x => x.status === 'todo').length : 0;
+  const item = todayItems().find(x => x.task.id === t.id);
+  return `<section class="next" style="--c:${g.color}">
+      <div class="next-k"><span class="next-label">Next up</span><a href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>${m ? `<span>· ${esc(m.title)}</span>` : ''}
+        ${item && item.carried && t.planned_for ? `<span class="carry">${carryWord(t.planned_for)}</span>` : ''}</div>
+      <h2 class="next-t">${esc(t.title)}</h2>
+      <div class="next-m"><span>${ICON.clock}${fmtMin(t.est_min)}</span><span>${ICON.bolt}+10 XP</span>${left > 1 ? `<span>${left - 1} more in this step</span>` : left === 1 && m ? '<span>Last task of this step: +25 XP</span>' : ''}</div>
+      <div class="next-a">
+        <button class="btn primary big" data-act="next-done" data-id="${t.id}">${ICON.check} Done</button>
+        <button class="btn ghost big" data-act="next-skip" data-id="${t.id}">Skip for now</button>
+        ${item && item.minutes >= item.of ? `<button class="btn ghost big" data-act="task-tomorrow" data-id="${t.id}">Tomorrow</button>` : ''}
+      </div>
+    </section>`;
+}
+
+function renderToday() {
+  const st = S.st;
+  const nxt = S.justDone ? null : nextUp();
+  const all = todayItems();
+  const open = all.filter(x => !x.done && (!nxt || x.task.id !== nxt.id));
+  const done = all.filter(x => x.done);
+  const carried = open.filter(x => x.carried).length;
+  const days = [];
+  for (let i = 1; i <= 6; i++) {
+    const day = addDays(st.today, i);
+    const list = (st.schedule[day] || []).map(e => ({ t: S.I.task.get(e.task_id), g: goalOf(e.goal_id), m: e.minutes })).filter(x => x.t && x.g);
+    days.push(`<details class="day"><summary>${ICON.down}<b>${fmtDay(day)}</b><span>${list.length ? `${plural(list.length, 'task')} · ${fmtMin(list.reduce((a, x) => a + x.m, 0))}` : 'free'}</span></summary>
+      ${list.map(x => `<div class="day-t">${mark(x.g)}<a class="t" href="#/g/${x.g.id}">${esc(x.t.title)}</a><span class="dg">${esc(x.g.title)}</span><span class="num">${fmtMin(x.m)}</span>
+        <button class="link" data-act="task-today" data-id="${x.t.id}">Do today</button></div>`).join('')}</details>`);
+  }
+  return `
+    <header class="head">
+      <div><h1>Today</h1><p class="sub">${longDay(st.today)}</p></div>
+      <button class="btn" data-act="entry">${ICON.camera} Add to journal</button>
+    </header>
+    ${quickAdd()}
+    <div class="today-grid">
+      <div class="today-main">
+        ${nextCard()}
+        ${open.length ? `<section class="section"><h2>Also on your list${carried ? `<span class="h2-note">${carried === 1 ? '1 carried over' : `${carried} carried over`} from earlier</span>` : ''}</h2>
+          <div class="list">${open.map(x => taskRow(x.task, { chunk: x, goal: true, today: true })).join('')}</div></section>` : ''}
+        ${done.length ? `<section class="section"><details class="fold"><summary>${ICON.down}<h2>Done today</h2><span class="count">${done.length}</span></summary>
+          <div class="list">${done.map(x => taskRow(x.task, { goal: true })).join('')}</div></details></section>` : ''}
+        ${st.goals.some(isOpen) ? `<section class="section"><details class="fold"><summary>${ICON.down}<h2>Coming up</h2></summary><div class="days">${days.join('')}</div></details></section>` : ''}
+      </div>
+      <aside class="today-side">${xpCard()}</aside>
+    </div>`;
+}
+
+// ---------------------------------------------------------------- rows
+
+function taskRow(t, o = {}) {
+  const done = t.status === 'done';
+  const g = o.goal ? goalOf(t.goal_id) : null;
+  const entry = done ? S.I.taskEntry.get(t.id) : null;
+  let meta = '';
+  if (o.chunk) meta = o.chunk.done ? '' : o.chunk.minutes < o.chunk.of ? `${fmtMin(o.chunk.minutes)} of ${fmtMin(o.chunk.of)}` : fmtMin(o.chunk.of);
+  else if (!done) meta = fmtMin(t.est_min) + (t.span && t.span.start ? ` · ${fmtDay(t.span.start)}` : '');
+  const late = !done && t.due && t.span && t.span.end && t.span.end > t.due;
+  const carried = o.chunk && o.chunk.carried && t.planned_for
+    ? `<span class="carry" data-tip="${esc(`Not finished on ${longDay(t.planned_for)}, so it stays on your list`)}">${carryWord(t.planned_for)}</span>` : '';
+  const doc = entry ? `<button class="icon-btn doc${entry.doc ? ' has' : ''}" data-act="doc-task" data-id="${t.id}" aria-label="${entry.doc ? 'Open journal entry' : 'Document it'}" data-tip="${entry.doc ? 'In your journal: open it' : 'Document it: a photo or a note (+15 XP)'}">${entry.doc ? ICON.journal : ICON.camera}</button>` : '';
+  const later = o.today && !done ? `<button class="icon-btn" data-act="task-tomorrow" data-id="${t.id}" aria-label="Move to tomorrow" data-tip="Not today: move it to tomorrow">${ICON.right}</button>` : '';
+  return `<div class="task${done ? ' done' : ''}"${g ? ` style="--c:${g.color}"` : ''}>
+      <button class="check" data-act="toggle-task" data-id="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}">${ICON.check}</button>
+      <span class="tt">${esc(t.title)}</span>
+      ${carried}
+      ${g ? `<a class="tgoal" href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>` : ''}
+      ${late ? `<span class="late" data-tip="At this pace it lands after its due date, ${fmtDate(t.due)}">late</span>` : ''}
+      <span class="tmeta">${meta}</span>
+      ${doc}
+      ${o.noTools ? '' : `<span class="tools">${later}${o.chunk || done ? '' : `<button class="icon-btn" data-act="task-move" data-id="${t.id}" data-dir="-1" aria-label="Move up">${ICON.up}</button>
+        <button class="icon-btn" data-act="task-move" data-id="${t.id}" data-dir="1" aria-label="Move down">${ICON.down}</button>`}
+        <button class="icon-btn" data-act="edit-task" data-id="${t.id}" aria-label="Edit task" data-tip="Edit or delete">${ICON.edit}</button></span>`}
+    </div>`;
+}
+
+// ---------------------------------------------------------------- goal page
+
+function renderGoal(g) {
+  const st = g.stats;
+  const parent = g.parent_id ? goalOf(g.parent_id) : null;
+  const tab = S.route.tab || 'path';
+  const open = isOpen(g);
+  const item = (act, icon, label, cls = '', extra = '') => `<button class="menu-i${cls}" role="menuitem" data-act="${act}" data-id="${g.id}"${extra}>${icon}${label}</button>`;
+  const menu = [];
+  if (open) menu.push(item('plan', ICON.spark, chambersOf(g.id).length ? 'Add more steps' : 'Plan steps'));
+  if (open && !parent) menu.push(item('branch', ICON.side, 'Start a side project'));
+  menu.push(item('edit-goal', ICON.edit, 'Edit goal'));
+  if (open && !parent) menu.push(item('finish-goal', ICON.check, 'Mark goal finished'));
+  if (!open && g.status !== 'merged') menu.push(item('reopen-goal', ICON.back, 'Reopen goal'));
+  menu.push('<hr>', item('delete-goal', ICON.trash, 'Delete goal', ' danger'));
+  const ids = new Set(treeIds(g));
+  const nDoc = S.st.commits.filter(c => ids.has(c.goal_id) && c.doc).length;
+  const nRes = (S.I.resBy.get(g.id) || []).length;
+  const n = k => (k ? ` <span class="tab-n">${k}</span>` : '');
+  const tabs = [['path', 'Path'], ['journal', `Journal${n(nDoc)}`], ['story', 'Story'], ['resources', `Resources${n(nRes)}`]];
+  const state = { paused: 'Paused', done: 'Finished', merged: 'Finished', archived: 'Archived' }[g.status];
+  const body = { journal: renderJournal, story: renderStory, resources: renderResources }[tab] || renderPath;
+  return `
+    ${parent ? `<div class="banner"><span>Side project of <a href="#/g/${parent.id}">${esc(parent.title)}</a>${g.status === 'merged' ? `, finished ${fmtDate(g.finished_at)}` : ''}</span>
+      <span class="banner-act"><a class="btn sm" href="#/g/${parent.id}">${ICON.back} Back</a>${open ? `<button class="btn sm primary" data-act="merge" data-id="${g.id}">${ICON.check} Finish & go back</button>` : ''}</span></div>` : ''}
+    <header class="goal-head">
+      <div class="gh-top">
+        <h1>${g.icon ? `<span class="gicon">${esc(g.icon)}</span>` : ''}${esc(g.title)}</h1>
+        <div class="gh-actions">
+          <button class="btn" data-act="entry" data-goal="${g.id}">${ICON.camera} Add to journal</button>
+          <div class="menu-wrap"><button class="btn icon" data-act="menu" aria-label="More actions" aria-haspopup="menu" data-tip="More">${ICON.more}</button><div class="menu" role="menu">${menu.join('')}</div></div>
+        </div>
+      </div>
+      ${g.why ? `<p class="sub">${esc(g.why)}</p>` : ''}
+      <div class="gh-prog">${bar(st.progress, g.color)}<span class="gh-pct">${pct(st.progress)}</span>${open ? paceHTML(g) : `<span class="state">${state}</span>`}</div>
+      ${g.trackers && g.trackers.length ? `<div class="trks">${trackedHTML(g)}</div>` : ''}
+    </header>
+    <nav class="tabs" aria-label="Goal sections">${tabs.map(([k, l]) => `<a class="tab${tab === k ? ' on' : ''}" href="#/g/${g.id}${k === 'path' ? '' : '/' + k}"${tab === k ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
+    ${body(g)}`;
+}
+
+// path tab: the steps as a winding trail of stops; the chosen stop's tasks on the right
+const PATH = { row: 92, sideRow: 64, x0: 58, amp: 30, top: 40 };
+
+function renderPath(g) {
+  const ms = chambersOf(g.id);
+  const sides = kidsOf(g.id).filter(k => k.status !== 'archived');
+  const sideAt = new Map();
+  sides.forEach(b => push(sideAt, ms.some(m => m.id === b.fork_milestone_id) ? b.fork_milestone_id : 0, b));
+  if (!ms.length) return emptyPath(g) + (sides.length ? `<div class="path-sides">${sides.map(b => sideStop(b, 0, 0, true)).join('')}</div>` : '');
+  const selId = selectedMs(g);
+  const cur = g.stats.current_milestone_id;
+  const pts = [];          // centres of the main stops, for the trail
+  const stops = [];
+  let y = PATH.top, k = 0;
+  const xAt = i => PATH.x0 + PATH.amp * Math.sin(i * 1.15);
+  (sideAt.get(0) || []).forEach(b => { stops.push(sideStop(b, xAt(0) + 44, y - 4)); y += PATH.sideRow; });
+  let curIdx = -1;
+  ms.forEach((m, i) => {
+    const state = m.status === 'done' ? 'done' : m.id === cur && g.status === 'active' ? 'now' : 'todo';
+    if (state === 'now') curIdx = k;
+    const x = xAt(k);
+    pts.push([x, y]);
+    const s = m.stats;
+    const meta = state === 'done' ? `done ${fmtDate(m.done_at)}` : s.tasks_total ? `${s.tasks_done} of ${s.tasks_total} tasks` : 'no tasks yet';
+    stops.push(`<button class="stop ${state}${m.id === selId ? ' sel' : ''}" style="left:${x}px;top:${y}px" data-act="select-ms" data-goal="${g.id}" data-id="${m.id}"${m.id === selId ? ' aria-current="step"' : ''}>
+        <span class="stop-dot">${state === 'done' ? ICON.check : i + 1}</span>
+        <span class="stop-l"><b>${esc(m.title)}</b><small>${state === 'now' ? '<em>You are here</em> · ' : ''}${meta}</small></span></button>`);
+    y += PATH.row + (state === 'now' ? 14 : 0);
+    k++;
+    (sideAt.get(m.id) || []).forEach(b => { stops.push(sideStop(b, x + 46, y - PATH.row / 2 + 8)); y += PATH.sideRow - 24; });
+  });
+  const allDone = ms.every(m => m.status === 'done');
+  const ex = xAt(k);
+  pts.push([ex, y]);
+  stops.push(`<div class="stop end${allDone ? ' done' : ''}" style="left:${ex}px;top:${y}px"><span class="stop-dot">${ICON.flag}</span>
+      <span class="stop-l"><b>${allDone ? 'Every step done' : 'Finish'}</b><small>${allDone && isOpen(g) && !g.parent_id ? '<button class="link" data-act="finish-goal" data-id="' + g.id + '">Mark the goal finished</button>' : plural(ms.length - g.stats.ms_done, 'step') + ' to go'}</small></span></div>`);
+  const height = y + 56;
+  // trail: smooth curve through the stops; solid up to where you are, dashed after
+  const seg = (a, b) => `C${a[0]},${(a[1] + b[1]) / 2} ${b[0]},${(a[1] + b[1]) / 2} ${b[0]},${b[1]}`;
+  const split = curIdx >= 0 ? curIdx : allDone ? pts.length - 1 : 0;
+  let walked = `M${pts[0][0]},${pts[0][1]}`, ahead = `M${pts[split][0]},${pts[split][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    if (i <= split) walked += seg(pts[i - 1], pts[i]);
+    else ahead += seg(pts[i - 1], pts[i]);
+  }
+  const loose = (S.I.tasksBy.get(g.id) || []).filter(t => !t.milestone_id && t.status !== 'dropped');
+  return `<div class="path-layout">
+      <div class="path" style="--c:${g.color};height:${height}px">
+        <svg class="trail" width="100%" height="${height}" aria-hidden="true">${split > 0 ? `<path d="${walked}" class="walked"/>` : ''}<path d="${ahead}" class="ahead"/></svg>
+        ${stops.join('')}
+      </div>
+      <div class="step-col">
+        ${stepPanel(g, S.I.ms.get(selId))}
+        ${loose.length ? `<section class="panel"><h3>Other tasks</h3>${loose.map(t => taskRow(t)).join('')}</section>` : ''}
+        ${isOpen(g) ? `<div class="path-more"><button class="link" data-act="add-ms" data-goal="${g.id}">${ICON.plus} Add a step</button><button class="link" data-act="plan" data-id="${g.id}">${ICON.spark} Plan more steps</button></div>` : ''}
+      </div>
+    </div>`;
+}
+
+function sideStop(b, x, y, flat) {
+  return `<a class="stop side${b.status === 'merged' ? ' done' : ''}"${flat ? '' : ` style="left:${x}px;top:${y}px"`} href="#/g/${b.id}" data-tip="Side project">
+      <span class="stop-dot">${b.icon ? esc(b.icon) : ICON.side}</span><span class="stop-l"><b>${esc(b.title)}</b><small>side project · ${b.status === 'merged' ? 'finished' : pct(b.stats.progress)}</small></span></a>`;
+}
+
+function selectedMs(g) {
+  const ms = chambersOf(g.id);
+  const sel = S.sel[g.id];
+  if (sel && ms.some(m => m.id === sel)) return sel;
+  return g.stats.current_milestone_id || (ms.length ? ms[ms.length - 1].id : null);
+}
+
+function emptyPath(g) {
+  const ai = S.st.ai.configured;
+  return `<div class="empty plan-empty">
+      <h2>Plan the way</h2>
+      <p>Turn <b>${esc(g.title)}</b> into a path of small steps you can tick off one at a time.</p>
+      <div class="plan-cards">
+        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="describe">${ICON.spark}<b>Describe it</b><span>Say what you want in your own words. ${ai ? 'Gemini' : 'Claude'} breaks it into tasks.</span></button>
+        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="paste">${ICON.copy}<b>Paste a plan</b><span>A roadmap from Claude, a syllabus, any list.</span></button>
+        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="starter">${ICON.flag}<b>Starter plan</b><span>Ant's built-in steps for this kind of goal.</span></button>
+      </div>
+      <button class="link" data-act="add-ms" data-goal="${g.id}">or add a step yourself</button>
+    </div>`;
+}
+
+function stepPanel(g, m) {
+  const ms = chambersOf(g.id);
+  const idx = ms.findIndex(x => x.id === m.id);
+  const tasks = tasksOfMs(m.id);
+  const state = m.status === 'done' ? ['done', 'Done'] : m.id === g.stats.current_milestone_id ? ['now', 'You are here'] : ['later', 'Later'];
+  const stepEntry = m.status === 'done' ? S.st.commits.find(c => c.kind === 'milestone' && c.milestone_id === m.id) : null;
+  return `<section class="panel chamber" style="--c:${g.color}">
+      <div class="ch-kicker"><span>Step ${idx + 1} of ${ms.length} · <span class="st-${state[0]}">${state[1]}</span></span>
+        <span class="tools">
+          <button class="icon-btn" data-act="ms-move" data-id="${m.id}" data-dir="-1" aria-label="Move step up" data-tip="Move up">${ICON.up}</button>
+          <button class="icon-btn" data-act="ms-move" data-id="${m.id}" data-dir="1" aria-label="Move step down" data-tip="Move down">${ICON.down}</button>
+          <button class="icon-btn" data-act="edit-ms" data-id="${m.id}" aria-label="Edit step" data-tip="Rename or delete">${ICON.edit}</button>
+        </span></div>
+      <h2>${esc(m.title)}</h2>
+      ${m.detail ? `<p class="ch-detail">${esc(m.detail)}</p>` : ''}
+      <div class="tasks">${tasks.map(t => taskRow(t)).join('') || '<p class="muted small">No tasks yet. Add small things you can finish in one sitting.</p>'}</div>
+      <form class="add-task" data-form="add-task" data-goal="${g.id}" data-ms="${m.id}">
+        <span class="at-plus">${ICON.plus}</span>
+        <input name="title" placeholder="Add a task to this step…" autocomplete="off" required>
+        <input name="est" type="number" min="5" step="5" value="30" aria-label="Minutes" data-tip="Minutes">
+        <button class="btn sm">Add</button>
+      </form>
+      <div class="ch-foot">
+        ${m.status === 'done'
+          ? `<button class="link" data-act="ms-done" data-id="${m.id}" data-v="todo">Reopen step</button>
+             ${stepEntry ? `<button class="link" data-act="doc-entry" data-id="${stepEntry.id}">${ICON.camera} ${stepEntry.doc ? 'Step write-up' : 'Show what you made (+15 XP)'}</button>` : ''}`
+          : `<button class="link" data-act="ms-done" data-id="${m.id}" data-v="done">${ICON.check} Mark step done</button>`}
+        ${isOpen(g) ? `<button class="link" data-act="entry" data-goal="${g.id}" data-ms="${m.id}">${ICON.camera} Add to journal</button>` : ''}
+      </div>
+    </section>`;
+}
+
+// resources tab: each book, course or video as a card with its progress
+const RES_LABEL = { book: 'Book', course: 'Course', video: 'Video', article: 'Article', tool: 'Tool', other: 'Other' };
+const RES_ICON = { book: 'book', course: 'cap', video: 'play', article: 'doc', tool: 'tool', other: 'spark' };
+
+function resCard(r) {
+  const known = r.total > 0;
+  const unit = esc(r.unit || 'units');
+  const m = r.milestone_id ? S.I.ms.get(r.milestone_id) : null;
+  const done = r.status === 'done';
+  const link = r.url ? `href="${esc(r.url)}" target="_blank" rel="noopener noreferrer"` : '';
+  return `<article class="res-card k-${r.kind}${done ? ' done' : ''}">
+      <div class="res-cover" aria-hidden="true">${ICON[RES_ICON[r.kind]] || ICON.spark}<span>${RES_LABEL[r.kind] || 'Other'}</span></div>
+      <div class="res-body">
+        <h3>${link ? `<a ${link}>${esc(r.title)}</a>` : esc(r.title)}</h3>
+        ${r.author ? `<p class="res-by">${esc(r.author)}</p>` : ''}
+        ${known ? `<div class="res-prog">${bar(r.progress / r.total, 'var(--res)')}<span><b>${fmtNum(r.progress)}</b> of ${fmtNum(r.total)} ${unit}</span></div>`
+          : r.progress ? `<p class="res-n"><b>${fmtNum(r.progress)}</b> ${unit} so far</p>` : ''}
+        ${m ? `<p class="res-step">${ICON.flag}For “${esc(m.title)}”</p>` : ''}
+        <div class="res-act">
+          ${done ? `<span class="res-fin">${ICON.check}Finished ${fmtDate(r.done_at)}</span>`
+            : `${r.status === 'queued' ? `<button class="btn sm" data-act="res-start" data-id="${r.id}">Start it</button>` : `<button class="btn sm" data-act="res-log" data-id="${r.id}">${ICON.plus}Log ${unit}</button>`}
+               <button class="btn sm ghost" data-act="res-done" data-id="${r.id}">${ICON.check}Finished</button>`}
+          ${link ? `<a class="btn sm ghost" ${link}>Open ${ICON.next}</a>` : ''}
+          <button class="icon-btn" data-act="edit-res" data-id="${r.id}" aria-label="Edit resource" data-tip="Edit or delete">${ICON.edit}</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderResources(g) {
+  const res = S.I.resBy.get(g.id) || [];
+  const grp = (label, list) => list.length ? `<section class="section"><h2>${label}<span class="h2-note">${list.length}</span></h2><div class="res-grid">${list.map(resCard).join('')}</div></section>` : '';
+  return `<div class="tab-intro"><p>Books, courses, videos and links you use for this goal. Log progress as you go: it earns XP and goes into your story.</p>
+      <button class="btn primary" data-act="add-res" data-goal="${g.id}">${ICON.plus} Add a resource</button></div>
+    ${res.length ? '' : `<div class="empty-card"><h2>Nothing here yet</h2><p>Add the book you're reading, the course you're taking or the videos you're following. Ones you've already finished help AI plan your next steps.</p></div>`}
+    ${grp('Using now', res.filter(r => r.status === 'active'))}
+    ${grp('Up next', res.filter(r => r.status === 'queued'))}
+    ${grp('Finished', res.filter(r => r.status === 'done'))}`;
+}
+
+// ---------------------------------------------------------------- journal
+
+function journalEntries(g) {
+  const ids = new Set(treeIds(g));
+  // a finished side project writes one entry on each side; on the main goal's page show only the main goal's
+  return S.st.commits.filter(c => ids.has(c.goal_id) && c.kind !== 'create' && !(c.kind === 'merge' && c.goal_id !== g.id));
+}
+
+const MARK_ICON = { milestone: 'flag', branch: 'side', merge: 'back', finish: 'flag', plan: 'spark' };
+const WD_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MON_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// a photo in a white frame, like a print stuck in a scrapbook
+function polaroid(c, i) {
+  const p = c.photos[i];
+  return `<button class="ph pola" data-act="photo" data-c="${c.id}" data-i="${i}" aria-label="Open photo ${i + 1}">
+      <img src="/photos/${esc(p.file)}" alt="${esc(p.caption || '')}" loading="lazy">${p.caption ? `<span class="pola-cap">${esc(p.caption)}</span>` : ''}</button>`;
+}
+
+function photoGrid(c, max = 4) {
+  const ps = c.photos || [];
+  if (!ps.length) return '';
+  const shown = ps.slice(0, max);
+  return `<div class="j-photos n${shown.length}">${shown.map((p, i) => `<button class="ph pola" data-act="photo" data-c="${c.id}" data-i="${i}" aria-label="Open photo ${i + 1}">
+      <img src="/photos/${esc(p.file)}" alt="${esc(p.caption || '')}" loading="lazy">${i === max - 1 && ps.length > max ? `<span class="ph-more">+${ps.length - max}</span>` : ''}</button>`).join('')}</div>`;
+}
+
+function entryMeta(c, g) {
+  const bits = [];
+  const m = c.milestone_id ? S.I.ms.get(c.milestone_id) : null;
+  if (c.goal_id !== g.id) { const o = goalOf(c.goal_id); if (o) bits.push(`<a class="chip" href="#/g/${o.id}" style="--c:${o.color}">${ICON.side}${esc(o.title)}</a>`); }
+  if (m && c.kind !== 'milestone') bits.push(`<span class="chip">${ICON.flag}${esc(m.title)}</span>`);
+  if (c.minutes) bits.push(`<span class="meta-i">${ICON.clock}${fmtMin(c.minutes)}</span>`);
+  Object.entries(c.amounts || {}).forEach(([k, n]) => bits.push(`<span class="meta-i">${fmtNum(n)} ${esc(k)}</span>`));
+  if (c.xp) bits.push(`<span class="xp-chip">+${c.xp} XP</span>`);
+  return bits.join('');
+}
+
+function entryCard(c, g) {
+  const auto = AUTO_KINDS.includes(c.kind);
+  const del = auto ? '' : `<button class="icon-btn" data-act="del-log" data-id="${c.id}" aria-label="Delete entry" data-tip="Delete">${ICON.trash}</button>`;
+  if (!c.doc && auto) {
+    const canDoc = c.kind === 'milestone' || c.kind === 'finish';
+    return `<div class="j-mark"><span class="j-stamp">${ICON[MARK_ICON[c.kind]] || ICON.check}${esc(c.message)}</span>${c.xp ? `<span class="xp-chip">+${c.xp} XP</span>` : ''}
+        ${canDoc ? `<button class="link" data-act="doc-entry" data-id="${c.id}">${ICON.camera} Add a photo of it</button>` : ''}</div>`;
+  }
+  if (!c.doc) {
+    return `<div class="j-row">
+        <span class="j-tick${c.kind === 'task' ? '' : ' log'}">${c.kind === 'task' ? ICON.check : ICON.clock}</span>
+        <div class="j-row-main"><span class="j-t">${esc(c.message)}</span><span class="j-meta">${entryMeta(c, g)}</span></div>
+        <span class="j-row-act"><button class="btn sm ghost" data-act="doc-entry" data-id="${c.id}">${ICON.pen} Write it up</button>${del}</span>
+      </div>`;
+  }
+  const ps = c.photos || [];
+  const text = c.body ? `<div class="md">${md(c.body, { shift: 2 })}</div>` : c.raw ? `<p class="j-raw">${esc(c.raw)}</p>` : '';
+  return `<article class="j-card${ps.length === 1 ? ' one' : ''}">
+      ${ps.length === 1 ? `<div class="j-side">${polaroid(c, 0)}</div>` : ''}
+      <div class="j-main">
+        <header><h3>${esc(c.message)}</h3>
+          <span class="tools"><button class="icon-btn" data-act="doc-entry" data-id="${c.id}" aria-label="Edit entry" data-tip="Edit">${ICON.edit}</button>${del}</span></header>
+        <div class="j-meta">${entryMeta(c, g)}</div>
+        ${text}
+        ${ps.length > 1 ? photoGrid(c, 6) : ''}
+      </div>
+    </article>`;
+}
+
+// one page of the journal: the day as a heading, then everything from that day
+function journalDay(d, cs, g) {
+  const n = daysBetween(d, S.st.today);
+  const dt = dateOf(d);
+  const yr = dt.getFullYear() !== dateOf(S.st.today).getFullYear() ? `, ${dt.getFullYear()}` : '';
+  const big = n === 0 ? 'Today' : n === 1 ? 'Yesterday' : WD_LONG[dt.getDay()];
+  const small = `${n <= 1 ? WD_LONG[dt.getDay()] + ', ' : ''}${MON_LONG[dt.getMonth()]} ${dt.getDate()}${yr}`;
+  return `<section class="j-day"><h3 class="j-date"><b>${big}</b><span>${small}</span></h3>
+      <div class="j-list">${cs.map(c => entryCard(c, g)).join('')}</div></section>`;
+}
+
+function renderJournal(g) {
+  const list = journalEntries(g);
+  const written = list.filter(c => c.doc);
+  const nPhotos = list.reduce((a, c) => a + (c.photos || []).length, 0);
+  const total = list.reduce((a, c) => a + c.minutes, 0);
+  const byDay = new Map();
+  list.forEach(c => push(byDay, c.created_at.slice(0, 10), c));
+  const sum = [entriesWord(written.length) + ' written up', nPhotos ? plural(nPhotos, 'photo') : '', `${fmtH(total)} logged`].filter(Boolean).join(' · ');
+  // "Written up" reads like a scrapbook: your write-ups and photos, and the steps you finished. "Everything" adds every log.
+  const view = S.jview[g.id] || (written.length ? 'written' : 'all');
+  const shown = view === 'written' ? list.filter(c => c.doc || ['milestone', 'finish', 'branch', 'merge'].includes(c.kind)) : list;
+  const hidden = list.length - shown.length;
+  byDay.clear();
+  shown.forEach(c => push(byDay, c.created_at.slice(0, 10), c));
+  const seg = list.length ? `<div class="seg j-seg" aria-label="What to show">
+      <button class="${view === 'written' ? 'on' : ''}" data-act="j-view" data-id="${g.id}" data-v="written" aria-pressed="${view === 'written'}">Written up <span>${written.length}</span></button>
+      <button class="${view === 'all' ? 'on' : ''}" data-act="j-view" data-id="${g.id}" data-v="all" aria-pressed="${view === 'all'}">Everything <span>${list.length}</span></button></div>` : '';
+  return `<div class="tab-intro"><p>${sum}</p>${seg}</div>
+    ${list.length ? '' : `<div class="empty-card"><h2>Nothing here yet</h2><p>As you work, add photos, screenshots and rough notes. ${S.st.ai.configured ? 'Gemini' : 'Claude'} turns them into clean entries, and later your story.</p></div>`}
+    ${list.length && view === 'written' && !written.length ? `<div class="empty-card"><h2>Nothing written up yet</h2><p>Add a photo or a few notes to something you did and it shows here as a page.</p>
+      <button class="btn" data-act="j-view" data-id="${g.id}" data-v="all">See everything you've logged</button></div>` : ''}
+    <div class="journal${view === 'all' ? ' compact' : ''}">${[...byDay.entries()].map(([d, cs]) => journalDay(d, cs, g)).join('')}
+      ${view === 'written' && hidden ? `<p class="j-hidden"><button class="link" data-act="j-view" data-id="${g.id}" data-v="all">${ICON.down} ${plural(hidden, 'more log')} without a write-up: show everything</button></p>` : ''}
+      ${S.st.commits_total > S.st.commits.length ? '<p class="muted small">Showing recent entries. Export has the full history.</p>' : ''}</div>`;
+}
+
+// ---------------------------------------------------------------- story: the journal compiled into one write-up
+
+function storyData(g) {
+  const ids = new Set(treeIds(g));
+  const entries = S.st.commits.filter(c => ids.has(c.goal_id) && c.doc).slice().reverse();
+  const ms = chambersOf(g.id);
+  return {
+    entries, ms,
+    photos: entries.reduce((a, c) => a + c.photos.length, 0),
+    hours: g.stats.tree_minutes_all,
+    stepsDone: ms.filter(m => m.status === 'done').length,
+  };
+}
+
+// the saved story is markdown; its "# " first line is the title
+function storyParts(g) {
+  const s = (g.story || '').trim();
+  const m = s.match(/^#\s+(.+)(\n|$)/);
+  return { title: m ? m[1].trim() : g.title, body: m ? s.slice(m[0].length).trim() : s };
+}
+
+function photoFig(id, cap) {
+  const P = S.I.photo.get(id);
+  if (!P) return '';
+  const c = cap || P.p.caption || '';
+  return `<figure class="doc-fig"><button class="ph" data-act="photo" data-c="${P.c}" data-i="${P.i}" aria-label="Open photo">
+      <img src="/photos/${esc(P.p.file)}" alt="${esc(c)}" loading="lazy"></button>${c ? `<figcaption>${esc(c)}</figcaption>` : ''}</figure>`;
+}
+
+const compiledWhen = ts => { const d = ts.slice(0, 10), w = fmtDay(d); return w === 'Today' || w === 'Yesterday' ? w.toLowerCase() : `on ${fmtDate(d)}`; };
+
+function renderStory(g) {
+  const d = storyData(g);
+  const ai = S.st.ai.configured;
+  const usable = journalEntries(g).filter(c => c.kind !== 'plan');
+  if (!g.story) {
+    if (!usable.length) {
+      return `<div class="empty-card story-start"><h2>Your story starts in the journal</h2>
+          <p>Add photos and notes as you work. When there's something there, AI compiles it into one write-up of the whole journey.</p>
+          <button class="btn primary" data-act="entry" data-goal="${g.id}">${ICON.camera} Add to journal</button></div>`;
+    }
+    const what = [entriesWord(usable.length), d.photos ? plural(d.photos, 'photo') : '', `${d.stepsDone} of ${plural(d.ms.length, 'step')} done`].filter(Boolean).join(', ');
+    return `<section class="story-start">
+        <span class="ss-icon">${ICON.journal}</span>
+        <h2>Compile your journey</h2>
+        <p>AI reads your whole journal (${what}) and writes it up as one formatted document: what you set out to do,
+          how each step went, what broke and how you fixed it, and what you learned. Your photos go where they belong.</p>
+        <div class="row">${ai ? `<button class="btn primary big" data-act="story-compile" data-id="${g.id}">${ICON.spark} Compile with Gemini</button>
+            <button class="btn ghost big" data-act="story-claude" data-id="${g.id}">${ICON.copy} Use Claude instead</button>`
+          : `<button class="btn primary big" data-act="settings">${ICON.spark} Add your Gemini key</button>
+            <button class="btn big" data-act="story-claude" data-id="${g.id}">${ICON.copy} Use Claude instead</button>`}</div>
+        ${ai ? '' : '<p class="muted">A free key from aistudio.google.com/apikey lets Ant compile it in one click. With Claude, you copy a prompt over and paste the answer back.</p>'}
+      </section>`;
+  }
+  const { title, body } = storyParts(g);
+  const since = g.story_at ? usable.filter(c => c.created_at > g.story_at).length : 0;
+  const meta = [`Started ${fmtDate(g.created_at, true)}`, `${fmtH(d.hours)} of work`, `${d.stepsDone} of ${plural(d.ms.length, 'step')} done`, entriesWord(d.entries.length)];
+  return `<div class="story-bar">
+      <span>${g.story_at ? `Compiled ${compiledWhen(g.story_at)}` : ''}${since ? ` · <b>${since === 1 ? '1 new entry' : `${since} new entries`} since</b>` : ''}</span>
+      <span class="row">
+        ${ai ? `<button class="btn${since ? ' primary' : ''}" data-act="story-compile" data-id="${g.id}">${ICON.spark} ${since ? 'Update with new entries' : 'Compile again'}</button>`
+          : `<button class="btn${since ? ' primary' : ''}" data-act="story-claude" data-id="${g.id}">${ICON.copy} ${since ? 'Update with Claude' : 'Compile again with Claude'}</button>`}
+        <button class="btn" data-act="story-edit" data-id="${g.id}">${ICON.edit} Edit</button>
+        <button class="btn" data-act="story-download" data-id="${g.id}">${ICON.download} Download</button>
+      </span></div>
+    <article class="story-doc" style="--c:${g.color}">
+      <header class="doc-head"><p class="doc-kicker">${g.icon ? esc(g.icon) + ' ' : ''}${esc(g.title)}</p><h1>${esc(title)}</h1>
+        <p class="doc-meta">${meta.map(esc).join('<i>·</i>')}</p></header>
+      <div class="doc-body">${md(body, { photo: photoFig })}</div>
+    </article>`;
+}
+
+// ---------------------------------------------------------------- settings
+
+function settingsModal() {
+  const ai = S.st.ai, look = S.st.look;
+  const before = { ...look };
+  formModal({
+    title: 'Settings',
+    fields: [
+      { type: 'heading', label: 'Look' },
+      { name: 'theme', label: 'Theme', type: 'select', value: look.theme, options: [['light', 'Paper (light)'], ['dark', 'Night (dark)']], half: true },
+      { name: 'size', label: 'Text size', type: 'select', value: look.size, options: [['90', 'Small'], ['100', 'Normal'], ['110', 'Large'], ['125', 'Larger']], half: true },
+      { name: 'accent', label: 'Accent colour', type: 'swatches', value: look.accent, options: Object.entries(ACCENTS) },
+      { type: 'heading', label: 'Progress' },
+      { name: 'daily_xp', label: 'Daily goal', type: 'select', value: look.daily_xp,
+        options: [['10', 'Light: 10 XP a day'], ['20', 'Easy: 20 XP a day'], ['30', 'Steady: 30 XP a day'], ['50', 'Serious: 50 XP a day'], ['80', 'Intense: 80 XP a day']],
+        hint: 'A task is 10 XP, a finished step 25, and documenting something (a note or photo) 15 more.' },
+      { type: 'heading', label: 'AI help from Gemini (free)' },
+      { name: 'key', label: 'Gemini API key', type: 'password',
+        placeholder: ai.configured ? `Saved key ending in ${ai.key_hint}` : 'Paste your key here',
+        hint: `Gemini breaks goals into small tasks and writes up journal entries from your notes and photos. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> (sign in, then <b>Create API key</b>). It stays on this computer. Without a key, Ant gives you prompts to paste into Claude instead.`
+          + (ai.source === 'env' ? ' Right now Ant uses the GEMINI_API_KEY variable.' : '') },
+      { name: 'model', label: 'Model', type: 'select', value: ai.model, options: ai.models },
+      ...(ai.source === 'settings' ? [{ name: 'clear_key', type: 'checkbox', label: 'Remove the saved key', value: false }] : []),
+    ],
+    submit: 'Save',
+    // show theme, size and accent changes as you pick them; Cancel puts the old look back
+    onMount: root => root.addEventListener('change', () => {
+      const v = formValues(root.querySelector('form'));
+      applyLook({ theme: v.theme, accent: v.accent, size: v.size });
+    }),
+    onClose: () => applyLook(before),
+    onSubmit: async v => {
+      await api('POST', '/api/settings/look', { theme: v.theme, accent: v.accent, size: v.size, daily_xp: v.daily_xp });
+      await api('POST', '/api/settings/ai', { key: v.key || '', model: v.model, clear_key: !!v.clear_key });
+      toast('Saved');
+    },
+  });
+}
+
+// ------------------------------------------------------------------ modals
+
+function openModal(html, o = {}) {
+  const root = $('#modal-root');
+  root.innerHTML = `<div class="modal-back${o.cls ? ' ' + o.cls : ''}"><div class="modal${o.wide ? ' wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  S.modal = { onSubmit: o.onSubmit, onClose: o.onClose };
+  const first = root.querySelector('[autofocus]') || root.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), textarea, select');
+  if (first) first.focus();
+  if (o.onMount) o.onMount(root);
+}
+function closeModal() {
+  const m = S.modal;
+  $('#modal-root').innerHTML = '';
+  S.modal = null;
+  if (m && m.onClose && !m.saved) m.onClose();
+}
+
+const fid = name => 'f_' + String(name).replace(/[^\w-]/g, '_');
+
+function field(f) {
+  if (f.type === 'heading') return `<h3 class="f-head">${esc(f.label)}</h3>`;
+  if (f.type === 'more') return `<details class="f-more"><summary>${ICON.down}${esc(f.label)}</summary><div class="fields">${f.fields.map(field).join('')}</div></details>`;
+  if (f.type === 'slot') return `<div class="f-slot" data-slot="${f.id}">${f.fields.map(field).join('')}</div>`;
+  const name = esc(f.name), id = fid(f.name);
+  if (f.type === 'hidden') return `<input type="hidden" name="${name}" value="${esc(f.value ?? '')}">`;
+  if (f.type === 'checkbox') return `<label class="check-field"><input type="checkbox" name="${name}"${f.value ? ' checked' : ''}> ${esc(f.label)}</label>`;
+  if (f.type === 'swatches') {
+    const known = f.options.some(([v]) => v === f.value);
+    const cur = known ? '#888888' : esc(f.value);
+    const custom = f.custom ? `<label class="sw custom" style="--sw:${cur}" data-tip="Any colour">
+        <input type="radio" name="${name}" value="${cur}"${known ? '' : ' checked'} aria-label="Custom colour">
+        <input type="color" value="${cur}" data-custom aria-label="Pick a colour"><span></span></label>` : '';
+    return `<div class="field"><span class="lbl">${esc(f.label)}</span><div class="swatches">${f.options.map(([v, c]) =>
+      `<label class="sw" style="--sw:${c}" data-tip="${esc(v.startsWith('#') ? 'Colour' : cap(v))}"><input type="radio" name="${name}" value="${esc(v)}"${v === f.value ? ' checked' : ''} aria-label="${esc(v)}"><span></span></label>`).join('')}${custom}</div></div>`;
+  }
+  let input;
+  if (f.type === 'textarea') input = `<textarea id="${id}" name="${name}" rows="${f.rows || 4}" placeholder="${esc(f.placeholder || '')}">${esc(f.value ?? '')}</textarea>`;
+  else if (f.type === 'select') input = `<select id="${id}" name="${name}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(f.value ?? '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  else input = `<input id="${id}" name="${name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}${f.step ? ` step="${f.step}"` : ''}${f.maxlength ? ` maxlength="${f.maxlength}"` : ''}${f.autofocus ? ' autofocus' : ''} autocomplete="off">`;
+  return `<label class="field${f.half ? ' half' : ''}" for="${id}"><span class="lbl">${esc(f.label)}</span>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}</label>`;
+}
+
+function formModal(o) {
+  openModal(`<form class="mform" data-form="modal" novalidate>
+      <h2>${esc(o.title)}</h2>${o.intro ? `<p class="sub">${o.intro}</p>` : ''}
+      <div class="fields">${o.fields.map(field).join('')}</div>
+      <p class="form-err" hidden></p>
+      <div class="modal-actions">
+        ${o.danger ? `<button type="button" class="btn danger" data-act="${o.danger.act}" data-id="${o.danger.id}">${esc(o.danger.label)}</button>` : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
+        <button type="submit" class="btn primary">${esc(o.submit || 'Save')}</button>
+      </div></form>`, { wide: o.wide, onSubmit: o.onSubmit, onMount: o.onMount, onClose: o.onClose });
+}
+
+function confirmModal(title, text, label, onYes) {
+  openModal(`<form class="mform" data-form="modal"><h2>${esc(title)}</h2><p class="sub">${text}</p><p class="form-err" hidden></p>
+      <div class="modal-actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
+      <button type="submit" class="btn primary" autofocus>${esc(label)}</button></div></form>`, { onSubmit: onYes });
+}
+
+function showErr(root, msg) {
+  const e = root && root.querySelector('.form-err');
+  if (e) { e.textContent = msg; e.hidden = false; } else toast(msg, 'error');
+}
+function busy(el, label) {
+  if (!el) return;
+  el.dataset.label = el.innerHTML;
+  el.disabled = true;
+  el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(label)}`;
+}
+function unbusy(el) {
+  if (!el || el.dataset.label == null) return;
+  el.innerHTML = el.dataset.label;
+  el.disabled = false;
+  delete el.dataset.label;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch {}
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
+}
+const lines = arr => arr.filter(l => l !== null).join('\n');
+
+const KIND_OPTS = [['project', 'A project'], ['field', 'Something to learn'], ['course', 'A course'], ['habit', 'A habit or practice']];
+const LEVEL_OPTS = [['', '—'], ['new', 'Completely new'], ['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']];
+const stepOpts = (gid, blank) => [...(blank ? [['', blank]] : []), ...chambersOf(gid).map((m, i) => [m.id, `${i + 1}. ${m.title}${m.status === 'done' ? ' (done)' : ''}`])];
+const DESCRIBE_HINT = {
+  project: 'e.g. Build a weather station with an ESP32 that sends readings to my phone. I know some C and have never soldered.',
+  field: 'e.g. Learn enough Spanish to hold a 10-minute conversation. I know greetings and numbers.',
+  course: 'e.g. EE 302 Signals & Systems: Fourier series, Laplace, z-transform, filters. Exam on May 10.',
+  habit: 'e.g. Practise guitar 20 minutes a day and learn three songs by summer.',
+};
+
+// tracking fields are edited as one line: "pages 300, problems, songs 20"
+const trackersText = g => (g.trackers || []).map(t => t.name + (t.target ? ' ' + t.target : '')).join(', ');
+function parseTrackers(s) {
+  return String(s || '').split(',').map(x => x.trim()).filter(Boolean).map(x => {
+    let m = x.match(/^(.*\S)\s+(\d+(?:\.\d+)?)$/);          // "pages 300"
+    if (m) return { name: m[1], target: +m[2] };
+    m = x.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);                // "300 pages"
+    if (m) return { name: m[2], target: +m[1] };
+    return { name: x, target: 0 };
+  });
+}
+
+function goalFields(g = {}) {
+  const isNew = !g.id;
+  const nextColor = PALETTE[kidsOf(0).length % PALETTE.length];
+  return [
+    { name: 'title', label: 'Goal', value: g.title, placeholder: 'Build a weather station · Learn guitar · Calculus II', autofocus: true },
+    { name: 'kind', label: 'What is it?', type: 'select', options: KIND_OPTS, value: g.kind || 'project', half: true },
+    { name: 'hours_per_week', label: 'Hours per week', type: 'number', min: 0, max: 168, step: 0.5, value: g.hours_per_week ?? 5, half: true },
+    { name: 'brief', label: isNew ? 'Describe it (optional)' : 'Description', type: 'textarea', rows: 3, value: g.brief,
+      placeholder: 'What you want to do, what you already know, what you have to work with. Ant uses this to plan it.' },
+    ...(isNew ? [{ name: 'plan_now', type: 'checkbox', label: 'Plan the steps next', value: true }] : []),
+    { type: 'more', label: 'More options', fields: [
+      { name: 'why', label: 'Why (shown on the story page)', value: g.why, placeholder: 'What you want out of it' },
+      { name: 'target_date', label: 'Finish by', type: 'date', value: g.target_date || '', half: true },
+      { name: 'level', label: 'Where you are now', type: 'select', options: LEVEL_OPTS, value: g.level || '', half: true },
+      { name: 'icon', label: 'Icon', value: g.icon, placeholder: 'One emoji, e.g. 📐', maxlength: 16, half: true, hint: 'Windows key + . opens the emoji picker.' },
+      { name: 'trackers', label: 'Also count', value: trackersText(g), placeholder: 'pages 300, problems', half: true,
+        hint: 'Besides time, separated by commas. A number sets a target.' },
+      { name: 'color', label: 'Colour', type: 'swatches', value: g.color || nextColor, options: PALETTE.map(c => [c, c]), custom: true },
+    ] },
+  ];
+}
+
+function cleanGoal(v) {
+  return {
+    title: v.title, kind: v.kind, level: v.level || '', why: v.why || '', brief: v.brief || '',
+    hours_per_week: v.hours_per_week === '' ? 0 : +v.hours_per_week, target_date: v.target_date || null,
+    ...(v.color ? { color: v.color } : {}), ...('icon' in v ? { icon: v.icon } : {}),
+    ...('trackers' in v ? { trackers: parseTrackers(v.trackers) } : {}),
+  };
+}
+
+// ---------------------------------------------------------------- journal entry
+
+// photos are shrunk in the page before upload: 1600 px on the long side is plenty for a journal
+async function shrinkImage(file, max = 1600) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(bmp.width * k));
+  cv.height = Math.max(1, Math.round(bmp.height * k));
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  if (bmp.close) bmp.close();
+  return cv.toDataURL('image/jpeg', 0.85);
+}
+
+function drawThumbs(root, E) {
+  const kept = (E.c ? E.c.photos : []).filter(p => E.keep.has(p.id));
+  root.querySelector('.ef-thumbs').innerHTML =
+    kept.map(p => `<span class="th"><img src="/photos/${esc(p.file)}" alt=""><button type="button" class="th-x" data-act="rm-photo" data-id="${p.id}" aria-label="Remove photo">${ICON.x}</button></span>`).join('')
+    + E.fresh.map((p, i) => `<span class="th"><img src="${p.data}" alt=""><button type="button" class="th-x" data-act="rm-photo" data-new="${i}" aria-label="Remove photo">${ICON.x}</button></span>`).join('');
+  root.querySelector('.ef-hint').hidden = kept.length + E.fresh.length > 0;
+}
+
+async function addPhotos(root, E, files) {
+  for (const f of [...files]) {
+    if (!f.type.startsWith('image/')) continue;
+    if (E.keep.size + E.fresh.length >= 8) { showErr(root, 'An entry holds at most 8 photos.'); break; }
+    try { E.fresh.push({ data: await shrinkImage(f), caption: '' }); }
+    catch { showErr(root, `Couldn't read ${f.name || 'that image'}. Try a JPEG or PNG.`); }
+  }
+  if (S.modal && S.modal.entry === E) drawThumbs(root, E);
+}
+
+function showWrite(root) {
+  root.querySelector('.ef-write').hidden = false;
+  const self = root.querySelector('[data-act=entry-self]');
+  if (self) self.hidden = true;
+}
+
+// Claude's reply: "# Title" (or "Title: ...") on the first line, the write-up below
+function parseAnswer(text) {
+  let t = String(text || '').trim();
+  const fence = t.match(/```[\w-]*\n([\s\S]*?)```/);
+  if (fence) t = fence[1].trim();
+  const ls = t.split('\n');
+  const i = ls.findIndex(l => l.trim());
+  if (i < 0) return { title: '', body: '' };
+  let title = ls[i].trim().replace(/^#+\s*/, '').replace(/^\*\*(.*)\*\*$/, '$1').replace(/^title\s*:\s*/i, '').trim();
+  let body = ls.slice(i + 1).join('\n').trim().replace(/^(?:write-?up|body)\s*:\s*/i, '');
+  if (!body && title.length > 120) { body = title; title = ''; }   // one paragraph and no title line
+  return { title: title.slice(0, 300), body };
+}
+
+function entryPrompt(E, v) {
+  const g = goalOf(E.gid);
+  const m = (v.milestone_id && S.I.ms.get(+v.milestone_id)) || (E.c && E.c.milestone_id && S.I.ms.get(E.c.milestone_id));
+  const task = E.c && E.c.kind === 'task' ? E.c.message : '';
+  const n = E.keep.size + E.fresh.length;
+  return lines([
+    'Turn my rough notes into a short entry for my project journal.',
+    '',
+    `Project: ${g.title}${g.why ? ` (${g.why})` : ''}`,
+    m ? `Step I'm on: ${m.title}` : null,
+    task ? `Task I just finished: ${task}` : null,
+    +v.minutes ? `Time spent: ${fmtMin(+v.minutes)}` : null,
+    '',
+    'My rough notes:',
+    '"""',
+    (v.raw || '').trim() || '(no notes: work from the photos)',
+    '"""',
+    n ? `I've attached ${plural(n, 'photo')} too. Mention what they show only where it adds to the record.` : null,
+    '',
+    `Write it in the first person, as me. Use only facts from my notes${n ? ' and photos' : ''}: don't invent results, numbers or feelings. Fix spelling and order, keep my voice, no emoji or hype.`,
+    'Reply in exactly this format and nothing else:',
+    '# A specific title of 3 to 9 words',
+    'The write-up: 40 to 180 words, short paragraphs, "- " bullets for a list of steps or findings.',
+  ]);
+}
+
+function entryValues(v) {
+  const amounts = {};
+  for (const [k, val] of Object.entries(v)) if (k.startsWith('amt:') && val !== '') amounts[k.slice(4)] = +val;
+  return { raw: v.raw || '', body: v.body || '', message: v.message || '', minutes: +v.minutes || 0, amounts, ...(v.date ? { date: v.date } : {}) };
+}
+
+function entryModal(o = {}) {
+  const c = o.commitId ? S.I.commit.get(+o.commitId) : null;
+  const goals = openGoals();
+  if (!c && !goals.length) { toast('Create a goal first.'); return; }
+  const here = S.route.view === 'goal' && isOpen(goalOf(S.route.id)) ? S.route.id : null;
+  const gid = c ? c.goal_id : (o.goalId && goalOf(o.goalId) ? +o.goalId : here || goals[0][0].id);
+  const ai = S.st.ai.configured;
+  const auto = c && AUTO_KINDS.includes(c.kind);
+  const E = { c, gid, fresh: [], keep: new Set((c ? c.photos : []).map(p => p.id)) };
+  const counts = (id, vals = {}) => (goalOf(id).trackers || []).map(t => field({ name: 'amt:' + t.name, label: cap(t.name), type: 'number', min: 0, step: 'any', placeholder: '0', half: true, value: vals[t.name] ?? '' })).join('');
+  const title = !c ? 'Add to journal' : c.doc ? 'Edit entry' : c.kind === 'task' ? 'Document this task' : c.kind === 'milestone' ? 'Show what you made' : 'Write it up';
+  const kicker = c && (c.kind === 'task' || c.kind === 'milestone' || c.kind === 'finish') ? `${c.kind === 'task' ? ICON.check : ICON.flag}<span>${esc(c.message)}</span>` : '';
+  const hasWrite = !!(c && c.body);
+  const g = goalOf(gid);
+  openModal(`<form class="mform entry-form" data-form="modal" novalidate>
+      <div class="ef-head"><h2>${title}</h2>
+        ${c ? `<span class="ef-goal">${mark(g)}${esc(g.title)}</span>`
+          : `<select name="goal_id" class="ef-goal-sel" aria-label="Goal">${goals.map(([x, d]) => `<option value="${x.id}"${x.id === gid ? ' selected' : ''}>${d ? '↳ ' : ''}${x.icon ? esc(x.icon) + ' ' : ''}${esc(x.title)}</option>`).join('')}</select>`}</div>
+      ${kicker ? `<p class="ef-kicker">${kicker}</p>` : ''}
+      <label class="field"><span class="lbl">What happened?</span>
+        <textarea name="raw" rows="4" autofocus placeholder="Rough notes are fine: what you did, what broke, what you figured out, what's next.">${esc(c ? c.raw : '')}</textarea></label>
+      <div class="ef-photos">
+        <div class="ef-thumbs"></div>
+        <label class="ef-add" tabindex="0" role="button">${ICON.camera}<span>Add photos</span><input type="file" accept="image/*" multiple data-files hidden></label>
+        <span class="muted small ef-hint">Screenshots too. You can also paste or drop images here.</span>
+      </div>
+      <div class="fields">
+        <label class="field half"><span class="lbl">Time spent (minutes)</span><input type="number" name="minutes" min="0" step="5" value="${c ? c.minutes : 30}"></label>
+        ${auto ? '' : `<label class="field half"><span class="lbl">Day</span><input type="date" name="date" value="${c ? c.created_at.slice(0, 10) : S.st.today}" max="${S.st.today}"></label>`}
+        <div class="f-slot" data-slot="counts">${counts(gid, c ? c.amounts : {})}</div>
+      </div>
+      <input type="hidden" name="milestone_id" value="${esc(o.msId || '')}">
+      <div class="ef-ai">
+        ${ai ? `<button type="button" class="btn" data-act="entry-ai">${ICON.spark} Write it up with Gemini</button>` : ''}
+        <button type="button" class="btn${ai ? ' ghost' : ''}" data-act="entry-claude">${ICON.copy} ${ai ? 'Prompt for Claude' : 'Write it up with Claude'}</button>
+        <button type="button" class="btn ghost" data-act="entry-self"${hasWrite ? ' hidden' : ''}>${ICON.pen} Write it myself</button>
+      </div>
+      <div class="ef-paste" hidden>
+        <p class="muted small"><b>Prompt copied.</b> Paste it into Claude${E.keep.size ? '' : ' and attach your photos there too'}, then paste Claude's answer here.</p>
+        <textarea data-paste rows="3" placeholder="Paste Claude's answer here" aria-label="Claude's answer"></textarea>
+      </div>
+      <section class="ef-write"${hasWrite ? '' : ' hidden'}>
+        <label class="field"><span class="lbl">Title</span><input name="message" value="${esc(c ? c.message : '')}" maxlength="300" placeholder="Leave empty to use the first line of your notes"></label>
+        <label class="field"><span class="lbl">Write-up</span><textarea name="body" rows="7">${esc(c ? c.body : '')}</textarea></label>
+      </section>
+      <p class="form-err" hidden></p>
+      <div class="modal-actions">
+        ${c && !auto ? `<button type="button" class="btn danger" data-act="del-log" data-id="${c.id}">Delete</button>` : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
+        <button type="submit" class="btn primary">${c && c.doc ? 'Save' : 'Save entry'}</button>
+      </div></form>`, {
+    wide: true, cls: 'entry-modal',
+    onMount: root => {
+      drawThumbs(root, E);
+      const modal = root.querySelector('.modal');
+      const input = root.querySelector('[data-files]');
+      input.addEventListener('change', () => { addPhotos(root, E, input.files); input.value = ''; });
+      root.querySelector('.ef-add').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+      modal.addEventListener('paste', e => {
+        const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter(f => f.type.startsWith('image/'));
+        if (files.length) { e.preventDefault(); addPhotos(root, E, files); }
+      });
+      modal.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); modal.classList.add('dropping'); } });
+      modal.addEventListener('dragleave', e => { if (!modal.contains(e.relatedTarget)) modal.classList.remove('dropping'); });
+      modal.addEventListener('drop', e => { e.preventDefault(); modal.classList.remove('dropping'); addPhotos(root, E, e.dataTransfer.files); });
+      const sel = root.querySelector('[name=goal_id]');
+      if (sel) sel.addEventListener('change', () => {
+        E.gid = +sel.value;
+        root.querySelector('[data-slot=counts]').innerHTML = counts(E.gid);
+        root.querySelector('[name=milestone_id]').value = '';
+      });
+      root.querySelector('[data-paste]').addEventListener('input', e => {
+        const a = parseAnswer(e.target.value);
+        const form = root.querySelector('form');
+        if (a.title) form.elements.message.value = a.title;
+        if (a.body) form.elements.body.value = a.body;
+        if (a.title || a.body) showWrite(root);
+      });
+    },
+    onSubmit: async v => {
+      const b = entryValues(v);
+      const photos = E.fresh.map(p => ({ data: p.data, caption: p.caption }));
+      if (E.c) {
+        const removed = E.c.photos.filter(p => !E.keep.has(p.id)).map(p => p.id);
+        await api('PATCH', `/api/commits/${E.c.id}`, { ...b, photos, remove_photo_ids: removed });
+        if (S.justDone && E.c.task_id === S.justDone) { S.justDone = null; render(); }
+        toast('Saved');
+      } else {
+        if (!b.raw.trim() && !b.body.trim() && !photos.length && !b.minutes && !Object.keys(b.amounts).length) throw new Error('Write something, add a photo, or log some time.');
+        await api('POST', '/api/commits', { ...b, goal_id: E.gid, milestone_id: v.milestone_id || null, photos });
+        toast('Added to your journal');
+      }
+    },
+  });
+  S.modal.entry = E;
+}
+
+// ---------------------------------------------------------------- plan: describe it, paste a plan, or a starter plan
+
+function planPrompt(g, request) {
+  const have = chambersOf(g.id);
+  const kind = (KIND_OPTS.find(k => k[0] === g.kind) || [0, ''])[1].toLowerCase();
+  const level = (LEVEL_OPTS.find(l => l[0] === g.level) || [0, ''])[1];
+  return lines([
+    `Help me plan this: ${request || g.title}`,
+    '',
+    `Goal: ${g.title}${kind ? ` (${kind})` : ''}`,
+    g.why ? `Why: ${g.why}` : null,
+    g.level ? `Where I am now: ${level.toLowerCase()}` : null,
+    `Time: about ${g.hours_per_week} hours a week${g.target_date ? `, finishing by ${fmtDate(g.target_date, true)}` : ''}.`,
+    have.length ? `Steps I already have: ${have.map(m => m.title + (m.status === 'done' ? ' (done)' : '')).join('; ')}. Plan what comes after them.` : null,
+    '',
+    'Break it into a path of 4 to 10 steps, in order. Give each step 3 to 7 small tasks I can finish in one sitting (15 to 90 minutes each, most 20 to 45). Start each task with a verb. Make most steps include something hands-on that I could photograph or screenshot for my journal.',
+    '',
+    'Reply with only the plan, in exactly this format:',
+    '## Step title',
+    '- Task (30m)',
+    '- Task (45m)',
+  ]);
+}
+
+function drawPlan(root, P) {
+  const box = root.querySelector('.plan-preview');
+  const btn = root.querySelector('[data-plan-add]');
+  const s = P.plans[P.mode];
+  if (!s) { box.innerHTML = ''; btn.disabled = true; btn.textContent = 'Add steps'; return; }
+  const ms = s.milestones || [];
+  const nTasks = ms.reduce((a, m) => a + m.tasks.length, 0);
+  const total = ms.reduce((a, m) => a + m.tasks.reduce((b, t) => b + t.est_min, 0), 0);
+  const has = chambersOf(P.gid).length > 0;
+  const src = s.source === 'gemini' ? `${ICON.spark} From Gemini` : s.source === 'pasted' ? 'From your plan' : 'Built-in plan';
+  box.innerHTML = `
+      ${ms.length ? `<p class="src">${src} · ${plural(ms.length, 'step')} · ${plural(nTasks, 'task')}${total ? ` · about ${fmtH(total)} of work` : ''}</p>` : ''}
+      ${s.warning ? `<p class="warnbox">${esc(s.warning)}</p>` : ''}
+      ${s.notes && (s.source !== 'pasted' || !ms.length) ? `<p class="notes">${esc(s.notes)}</p>` : ''}
+      <div class="sugg-list">${ms.map((m, i) => `<label class="sugg"><input type="checkbox" name="pick${i}" checked>
+          <div><div class="sg-t"><b>${esc(m.title)}</b><span class="muted small">${m.tasks.length ? fmtMin(m.tasks.reduce((a, t) => a + t.est_min, 0)) : 'no tasks yet'}</span></div>
+          <ul>${m.tasks.map(t => `<li>${esc(t.title)} <span class="muted">${fmtMin(t.est_min)}</span></li>`).join('')}</ul></div></label>`).join('')}</div>
+      ${ms.length && has ? `<div class="radio-row"><label><input type="radio" name="mode" value="append" checked> Add after my current steps</label>
+        <label><input type="radio" name="mode" value="replace"> Replace steps I haven't started</label></div>` : ''}`;
+  btn.disabled = !ms.length;
+  btn.textContent = ms.length ? `Add ${plural(ms.length, 'step')}` : 'Add steps';
+}
+
+async function parsePasted(root, P) {
+  const text = root.querySelector('[name=text]').value;
+  const seq = ++P.seq;
+  if (!text.trim()) { P.plans.paste = null; if (P.mode === 'paste') drawPlan(root, P); return; }
+  const r = await api('POST', '/api/plan/parse', { text });
+  if (seq !== P.seq || !S.modal || S.modal.plan !== P) return;
+  P.plans.paste = r.plan;
+  if (P.mode === 'paste') drawPlan(root, P);
+}
+
+async function loadStarter(root, P) {
+  if (P.plans.starter) { drawPlan(root, P); return; }
+  const r = await api('POST', `/api/goals/${P.gid}/suggest`, { use_ai: false });
+  if (!S.modal || S.modal.plan !== P) return;
+  P.plans.starter = r.suggestion;
+  root.querySelector('[data-pane=starter]').innerHTML = '<p class="muted">Ant\'s built-in steps for this kind of goal. Untick any you don\'t want.</p>';
+  if (P.mode === 'starter') drawPlan(root, P);
+}
+
+function planShowMode(root, P, mode) {
+  P.mode = mode;
+  root.querySelectorAll('[data-act=plan-mode]').forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  root.querySelectorAll('.plan-pane').forEach(p => { p.hidden = p.dataset.pane !== mode; });
+  root.querySelector('.form-err').hidden = true;
+  drawPlan(root, P);
+  if (mode === 'describe') root.querySelector('[name=request]').focus();
+  if (mode === 'paste') {
+    const ta = root.querySelector('[name=text]');
+    ta.focus();
+    if (ta.value.trim() && !P.plans.paste) parsePasted(root, P).catch(ex => showErr(root, ex.message));
+  }
+  if (mode === 'starter') loadStarter(root, P).catch(ex => showErr(root, ex.message));
+}
+
+function saveBrief(gid, text) {
+  const g = goalOf(gid);
+  if (g && text && text !== g.brief) api('PATCH', `/api/goals/${gid}`, { brief: text }).catch(() => {});
+}
+
+function planModal(gid, mode) {
+  const g = goalOf(gid);
+  const ai = S.st.ai.configured;
+  const has = chambersOf(gid).length > 0;
+  const P = { gid, mode: mode || 'describe', plans: {}, seq: 0, timer: 0 };
+  openModal(`<form class="mform plan-form" data-form="modal" novalidate>
+      <h2>${has ? 'Add steps to' : 'Plan'} ${esc(g.title)}</h2>
+      <div class="seg" role="tablist" aria-label="How to plan">
+        ${[['describe', 'Describe it'], ['paste', 'Paste a plan'], ['starter', 'Starter plan']].map(([k, l]) => `<button type="button" role="tab" data-act="plan-mode" data-mode="${k}">${l}</button>`).join('')}
+      </div>
+      <div class="plan-pane" data-pane="describe">
+        <label class="field"><span class="lbl">What do you want to do?</span>
+          <textarea name="request" rows="5" placeholder="${esc(DESCRIBE_HINT[g.kind] || DESCRIBE_HINT.project)}">${esc(g.brief || '')}</textarea></label>
+        <div class="row">${ai ? `<button type="button" class="btn primary" data-act="plan-ai">${ICON.spark} Break it into tasks</button>` : ''}
+          <button type="button" class="btn${ai ? '' : ' primary'}" data-act="plan-claude">${ICON.copy} Copy prompt for Claude</button></div>
+        <p class="muted small">${ai ? 'Gemini writes small tasks you can finish in one sitting. Prefer Claude? Copy the prompt, then paste its answer under <b>Paste a plan</b>.'
+          : 'Paste the prompt into Claude, then paste its answer under <b>Paste a plan</b>. With a free Gemini key in Settings, Ant can do this by itself.'}</p>
+      </div>
+      <div class="plan-pane" data-pane="paste" hidden>
+        <label class="field"><span class="lbl">Your plan</span>
+          <textarea name="text" rows="8" placeholder="## First step&#10;- A small task (30m)&#10;- Another task (45m)&#10;## Second step&#10;- …"></textarea></label>
+        <p class="muted small paste-hint">Headings or bold lines become steps; bullets and numbered lines become tasks. Times like (45m) or (2h) are kept.</p>
+      </div>
+      <div class="plan-pane" data-pane="starter" hidden><p class="muted">Loading Ant's built-in steps…</p></div>
+      <div class="plan-preview" aria-live="polite"></div>
+      <p class="form-err" hidden></p>
+      <div class="modal-actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
+        <button type="submit" class="btn primary" data-plan-add disabled>Add steps</button></div>
+    </form>`, {
+    wide: true,
+    onMount: root => {
+      root.querySelector('[name=text]').addEventListener('input', () => {
+        clearTimeout(P.timer);
+        P.timer = setTimeout(() => parsePasted(root, P).catch(ex => showErr(root, ex.message)), 250);
+      });
+    },
+    onSubmit: async v => {
+      const s = P.plans[P.mode];
+      const ms = ((s && s.milestones) || []).filter((_, i) => v['pick' + i]);
+      if (!ms.length) throw new Error('Pick at least one step.');
+      await api('POST', `/api/goals/${gid}/roadmap`, { milestones: ms, mode: v.mode || 'append', source: s.source });
+      S.sel[gid] = null;
+      if (!(S.route.view === 'goal' && S.route.id === gid && S.route.tab === 'path')) go(`#/g/${gid}`);
+      toast(`Added ${plural(ms.length, 'step')}. Your first task is on Today.`);
+    },
+  });
+  S.modal.plan = P;
+  planShowMode($('#modal-root'), P, P.mode);
+}
+
+// ---------------------------------------------------------------- story: Claude prompt, editing, the page to share
+
+function storyPrompt(g) {
+  const ms = chambersOf(g.id);
+  const cur = g.stats.current_milestone_id;
+  const steps = ms.map((m, i) => `${i + 1}. ${m.title}${m.status === 'done' ? ' (done)' : m.id === cur ? ' (doing now)' : ' (still ahead)'}`);
+  const sides = kidsOf(g.id).map(k => `- ${k.title}${k.status === 'merged' || k.status === 'done' ? ' (finished)' : ''}`);
+  const entries = journalEntries(g).filter(c => c.kind !== 'plan').slice().reverse().slice(-80).map(c => {
+    const m = c.milestone_id ? S.I.ms.get(c.milestone_id) : null;
+    const side = c.goal_id !== g.id ? goalOf(c.goal_id) : null;
+    const text = (c.body || c.raw || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
+    const ph = (c.photos || []).map(p => `photo:${p.id}${p.caption ? ` "${p.caption}"` : ''}`);
+    return `- ${c.created_at.slice(0, 10)} · ${c.message}${side ? ` [side project: ${side.title}]` : m ? ` [step: ${m.title}]` : ''}${c.minutes ? ` (${fmtMin(c.minutes)})` : ''}`
+      + `${text ? `: ${text}` : ''}${ph.length ? ` [photos: ${ph.join(', ')}]` : ''}`;
+  });
+  return lines([
+    `Compile my journal into one well-made document about my ${g.kind === 'project' ? 'project' : g.kind === 'course' ? 'course' : 'learning journey'}: "${g.title}". Write it in the first person, as me.`,
+    '',
+    'Return only markdown. Start with "# " and a title of 4 to 10 words. Then:',
+    '- One short opening paragraph, no heading: what this is, why, and where it stands, in 2 or 3 sentences.',
+    '- "## " sections that follow the journey in order, usually one per step or phase. Fold small entries together and skip steps with nothing in the journal.',
+    '- In each section: what I did, what went wrong and how I fixed it, and what came out of it. Short paragraphs; "- " bullets only where they help.',
+    '- Put each photo where it belongs, on its own line, exactly like ![short caption](photo:ID), using only the photo ids below, each once.',
+    '- End with "## What I learned" (3 to 6 bullets) and "## What\'s next" (from the steps still ahead).',
+    '- Use only these facts. Don\'t invent results, numbers, names or feelings. No emoji, no hype.',
+    '',
+    `Started ${g.created_at.slice(0, 10)}. Time logged: ${fmtH(g.stats.tree_minutes_all)}.${g.why ? ` Why: ${g.why}` : ''}`,
+    steps.length ? `Steps:\n${steps.join('\n')}` : null,
+    sides.length ? `Side projects:\n${sides.join('\n')}` : null,
+    '',
+    'My journal, oldest first:',
+    ...(entries.length ? entries : ['(nothing yet)']),
+  ]);
+}
+
+const cleanStory = s => String(s || '').trim().replace(/^```[\w-]*\s*\n/, '').replace(/\n?```\s*$/, '').trim();
+
+function storyModal(g, mode) {
+  const claude = mode === 'claude';
+  openModal(`<form class="mform" data-form="modal" novalidate>
+      <h2>${claude ? 'Compile it with Claude' : 'Edit your story'}</h2>
+      ${claude ? `<ol class="steps-ol">
+          <li><button type="button" class="btn" data-act="story-copy" data-id="${g.id}">${ICON.copy} Copy the prompt</button><span>It holds your whole journal and the photo ids.</span></li>
+          <li>Paste it into Claude. Attach the photos too if you want Claude to see them.</li>
+          <li>Paste Claude's answer here and save.</li></ol>`
+        : '<p class="sub">Markdown: <code># Title</code> on the first line, <code>## Section</code>, <code>- bullet</code>, <code>**bold**</code>. A photo goes on its own line as <code>![caption](photo:ID)</code>.</p>'}
+      <label class="field"><span class="lbl">${claude ? "Claude's answer" : 'Story'}</span>
+        <textarea name="story" rows="${claude ? 12 : 18}" class="mono-ish" placeholder="${claude ? '# A title\n\nThe opening paragraph…' : ''}">${claude ? '' : esc(g.story || '')}</textarea></label>
+      <p class="form-err" hidden></p>
+      <div class="modal-actions">${!claude && g.story ? `<button type="button" class="btn danger" data-act="story-clear" data-id="${g.id}">Clear it</button>` : ''}
+        <span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+    </form>`, {
+    wide: true,
+    onSubmit: v => {
+      const story = cleanStory(v.story);
+      if (!story) throw new Error(claude ? "Paste Claude's answer first." : 'The story is empty. Use Clear it to remove it.');
+      return api('PATCH', `/api/goals/${g.id}`, { story }).then(() => toast('Story saved'));
+    },
+  });
+}
+
+const slug = s => (String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'story').slice(0, 60);
+const toDataURL = url => fetch(url).then(r => { if (!r.ok) throw new Error('A photo is missing from the photos folder'); return r.blob(); })
+  .then(b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); }));
+
+// the shareable page: one HTML file with the photos inside it, readable anywhere without Ant
+function storyPage(g, imgs) {
+  const { title, body } = storyParts(g);
+  const d = storyData(g);
+  const meta = [`Started ${fmtDate(g.created_at, true)}`, `${fmtH(d.hours)} of work`, `${d.stepsDone} of ${plural(d.ms.length, 'step')} done`];
+  const html = md(body, { photo: (id, cap) => {
+    const P = S.I.photo.get(id), src = imgs.get(id);
+    if (!P || !src) return '';
+    const c = cap || P.p.caption || '';
+    return `<figure><img src="${src}" alt="${esc(c)}">${c ? `<figcaption>${esc(c)}</figcaption>` : ''}</figure>`;
+  } });
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<style>
+:root{--c:${g.color};--bg:#f4ecdc;--paper:#fffbf3;--ink:#2a1f14;--soft:#5a4a37;--mute:#7a6650;--line:#e4d6bd;--code:#f1e7d4}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1611;--paper:#241e17;--ink:#f3ead9;--soft:#d6c7ae;--mute:#ad9c83;--line:#3b3127;--code:#30281f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.72 "Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+main{max-width:780px;margin:40px auto;padding:56px 64px 64px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 20px 50px -30px rgba(60,40,10,.5)}
+@media (max-width:700px){main{margin:0;padding:32px 22px;border:0;border-radius:0}}
+.kicker{font:600 13px/1.4 "Segoe UI",system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
+h1{font-size:42px;line-height:1.12;margin:0 0 14px;letter-spacing:-.01em}
+.meta{font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--soft);margin:0 0 34px;padding-bottom:22px;border-bottom:2px solid var(--c)}
+h2{font-size:26px;line-height:1.25;margin:40px 0 10px}
+h3{font-size:20px;margin:28px 0 8px}
+p{margin:0 0 16px}ul,ol{margin:0 0 16px;padding-left:24px}li{margin:4px 0}
+blockquote{margin:0 0 16px;padding:4px 18px;border-left:3px solid var(--c);color:var(--soft);font-style:italic}
+code{background:var(--code);padding:1px 6px;border-radius:4px;font:.85em Consolas,monospace}
+a{color:inherit}
+figure{margin:26px 0;padding:12px 12px 10px;background:#fff;border:1px solid var(--line);box-shadow:0 10px 24px -16px rgba(60,40,10,.6)}
+figure img{display:block;width:100%;height:auto}
+figcaption{font:italic 15px/1.4 "Palatino Linotype",Georgia,serif;color:#5a4a37;margin-top:8px;text-align:center}
+footer{margin-top:48px;color:var(--mute);font:13px "Segoe UI",system-ui,sans-serif}
+</style></head><body><main>
+<header><p class="kicker">${esc(g.title)}</p><h1>${esc(title)}</h1><p class="meta">${meta.map(esc).join(' · ')}</p></header>
+${html}
+<footer>Documented with Ant · ${fmtDate(S.st.today, true)}</footer>
+</main></body></html>`;
+}
+
+async function downloadStory(g, el) {
+  busy(el, 'Building the page…');
+  try {
+    const imgs = new Map();
+    for (const m of (g.story || '').matchAll(/\(photo:(\d+)\)/g)) {
+      const id = +m[1], P = S.I.photo.get(id);
+      if (P && !imgs.has(id)) imgs.set(id, await toDataURL(`/photos/${P.p.file}`));
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([storyPage(g, imgs)], { type: 'text/html' }));
+    a.download = slug(storyParts(g).title) + '.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Page saved to your Downloads. Open it in any browser, or send it to someone.');
+  } finally { unbusy(el); }
+}
+
+// ---------------------------------------------------------------- photo viewer
+
+function lightbox(cid, i) {
+  const c = S.I.commit.get(+cid);
+  if (!c || !c.photos.length) return;
+  const many = c.photos.length > 1;
+  openModal(`<div class="lb"><img class="lb-img" alt="">
+      <div class="lb-bar"><span class="lb-cap"></span><span class="lb-n"></span></div>
+      ${many ? `<button class="lb-nav prev" data-act="lb" data-d="-1" aria-label="Previous photo">${ICON.left}</button><button class="lb-nav next" data-act="lb" data-d="1" aria-label="Next photo">${ICON.right}</button>` : ''}
+      <button class="lb-x" data-act="modal-close" aria-label="Close" autofocus>${ICON.x}</button></div>`, { cls: 'lightbox' });
+  S.modal.lb = { c, i: +i || 0 };
+  lbDraw();
+}
+function lbDraw() {
+  const L = S.modal && S.modal.lb;
+  if (!L) return;
+  const p = L.c.photos[L.i];
+  const root = $('#modal-root');
+  const img = root.querySelector('.lb-img');
+  img.src = `/photos/${p.file}`;
+  img.alt = p.caption || `Photo ${L.i + 1} of ${L.c.message}`;
+  root.querySelector('.lb-cap').textContent = p.caption || L.c.message;
+  root.querySelector('.lb-n').textContent = L.c.photos.length > 1 ? `${L.i + 1} / ${L.c.photos.length}` : '';
+}
+
+// ---------------------------------------------------------------- points and celebrations
+
+function celebrate(prev, st) {
+  if (!prev.xp || !st.xp) return;
+  const gained = st.xp.total - prev.xp.total;
+  if (gained <= 0) return;
+  const before = new Set(prev.commits.map(c => c.id));
+  const fresh = st.commits.filter(c => !before.has(c.id));
+  const fin = fresh.find(c => c.kind === 'finish' || (c.kind === 'merge' && goalOf(c.goal_id) && goalOf(c.goal_id).parent_id));
+  const step = fresh.find(c => c.kind === 'milestone');
+  const goalHit = prev.xp.today < st.xp.goal && st.xp.today >= st.xp.goal;
+  if (fin) party(ICON.flag, fin.kind === 'finish' ? 'Goal finished!' : 'Side project finished!', (goalOf(fin.goal_id) || {}).title, gained);
+  else if (step) party(ICON.flag, 'Step complete!', (S.I.ms.get(step.milestone_id) || {}).title, gained);
+  else if (goalHit) party(ICON.flame, 'Daily goal reached!', st.streak > 1 ? `${st.streak} days in a row` : 'Come back tomorrow to start a streak', gained);
+  else if (st.xp.level > prev.xp.level) party(ICON.bolt, `Level ${st.xp.level}!`, `${st.xp.total} XP so far`, gained);
+  else xpPop(gained);
+}
+
+let popT, partyT;
+function xpPop(n) {
+  const el = $('#xp-pop');
+  el.textContent = `+${n} XP`;
+  el.classList.remove('on');
+  void el.offsetWidth;
+  el.classList.add('on');
+  clearTimeout(popT);
+  popT = setTimeout(() => el.classList.remove('on'), 1500);
+}
+function party(icon, title, sub, xp) {
+  const el = $('#party');
+  const bits = REDUCED ? '' : Array.from({ length: 30 }, (_, i) => `<i style="--x:${(Math.random() * 2 - 1).toFixed(2)};--y:${(-0.4 - Math.random()).toFixed(2)};--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.2).toFixed(2)}s;background:${PALETTE[i % PALETTE.length]}"></i>`).join('');
+  el.innerHTML = `<div class="party-card"><div class="confetti" aria-hidden="true">${bits}</div><span class="party-i">${icon}</span><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}<em>+${xp} XP</em></div>`;
+  el.classList.add('on');
+  clearTimeout(partyT);
+  partyT = setTimeout(() => el.classList.remove('on'), 2600);
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#party')) $('#party').classList.remove('on'); });
+
+// ------------------------------------------------------------------ actions
+
+const ACT = {
+  'modal-close': () => closeModal(),
+  'new-goal': () => formModal({
+    title: 'New goal',
+    fields: goalFields(),
+    submit: 'Create',
+    onSubmit: async v => {
+      if (!v.title.trim()) throw new Error('Give the goal a name.');
+      const r = await api('POST', '/api/goals', cleanGoal(v));
+      closeModal();
+      go(`#/g/${r.goal_id}`);
+      if (v.plan_now) planModal(r.goal_id, 'describe');
+    },
+  }),
+  'load-sample': async () => { await api('POST', '/api/sample'); toast('Sample loaded'); go('#/hill'); },
+  entry: d => entryModal({ goalId: d.goal, msId: d.ms }),
+  log: d => entryModal({ goalId: d.goal, msId: d.ms }),
+  'doc-task': d => { const c = S.I.taskEntry.get(+d.id); if (c) entryModal({ commitId: c.id }); },
+  'doc-entry': d => entryModal({ commitId: +d.id }),
+  'rm-photo': d => {
+    const E = S.modal && S.modal.entry;
+    if (!E) return;
+    if (d.id) E.keep.delete(+d.id);
+    else if (d.new != null) E.fresh.splice(+d.new, 1);
+    drawThumbs($('#modal-root'), E);
+  },
+  'entry-self': () => { const root = $('#modal-root'); showWrite(root); root.querySelector('[name=message]').focus(); },
+  'entry-ai': async (d, el) => {
+    const E = S.modal && S.modal.entry;
+    if (!E) return;
+    const root = $('#modal-root');
+    const form = root.querySelector('form');
+    const v = formValues(form);
+    const b = entryValues(v);
+    busy(el, 'Writing it up…');
+    try {
+      const r = await api('POST', '/api/ai/entry', {
+        goal_id: E.gid, commit_id: E.c ? E.c.id : null, milestone_id: v.milestone_id || null,
+        raw: b.raw, minutes: b.minutes, amounts: b.amounts, photos: E.fresh.map(p => ({ data: p.data })), photo_ids: [...E.keep],
+      });
+      if (!S.modal || S.modal.entry !== E) return;
+      form.elements.message.value = r.entry.title;
+      form.elements.body.value = r.entry.body;
+      showWrite(root);
+      root.querySelector('.form-err').hidden = true;
+    } catch (ex) { if (S.modal && S.modal.entry === E) showErr(root, ex.message); } finally { unbusy(el); }
+  },
+  'entry-claude': async () => {
+    const E = S.modal && S.modal.entry;
+    if (!E) return;
+    const root = $('#modal-root');
+    await copyText(entryPrompt(E, formValues(root.querySelector('form'))));
+    root.querySelector('.ef-paste').hidden = false;
+    root.querySelector('[data-paste]').focus();
+  },
+  photo: d => lightbox(d.c, d.i),
+  lb: d => { const L = S.modal && S.modal.lb; if (!L) return; L.i = (L.i + +d.d + L.c.photos.length) % L.c.photos.length; lbDraw(); },
+  plan: d => planModal(+d.id, d.mode),
+  suggest: d => planModal(+d.id, 'describe'),
+  'plan-mode': d => { if (S.modal && S.modal.plan) planShowMode($('#modal-root'), S.modal.plan, d.mode); },
+  'plan-ai': async (d, el) => {
+    const P = S.modal && S.modal.plan;
+    if (!P) return;
+    const root = $('#modal-root');
+    const request = root.querySelector('[name=request]').value.trim();
+    if (!request) { showErr(root, 'Describe what you want first: a sentence or two is enough.'); return; }
+    root.querySelector('.form-err').hidden = true;
+    busy(el, 'Breaking it down… (up to a minute)');
+    try {
+      const r = await api('POST', `/api/goals/${P.gid}/suggest`, { use_ai: true, request });
+      if (!S.modal || S.modal.plan !== P) return;
+      P.plans.describe = r.suggestion;
+      if (P.mode === 'describe') drawPlan(root, P);
+      saveBrief(P.gid, request);
+    } catch (ex) { showErr(root, ex.message); } finally { unbusy(el); }
+  },
+  'plan-claude': async () => {
+    const P = S.modal && S.modal.plan;
+    if (!P) return;
+    const root = $('#modal-root');
+    const request = root.querySelector('[name=request]').value.trim();
+    await copyText(planPrompt(goalOf(P.gid), request));
+    saveBrief(P.gid, request);
+    planShowMode(root, P, 'paste');
+    root.querySelector('.paste-hint').innerHTML = '<b>Prompt copied.</b> Paste it into Claude, then paste Claude\'s plan in the box above. Headings become steps, bullets become tasks.';
+  },
+  'story-compile': async (d, el) => {
+    busy(el, 'Reading your journal…');
+    try {
+      await api('POST', `/api/goals/${d.id}/story/ai`, {});
+      toast('Your story is compiled');
+    } finally { if (el.isConnected) unbusy(el); }
+  },
+  'story-edit': d => storyModal(goalOf(d.id), 'edit'),
+  'story-claude': d => storyModal(goalOf(d.id), 'claude'),
+  'story-copy': async d => { await copyText(storyPrompt(goalOf(d.id))); toast('Prompt copied. Paste it into Claude.'); },
+  'story-clear': d => confirmModal('Clear this story?', 'The compiled write-up is removed. Your journal stays as it is, and you can compile it again any time.',
+    'Clear it', () => api('PATCH', `/api/goals/${d.id}`, { story: '' }).then(() => toast('Cleared'))),
+  'story-download': (d, el) => downloadStory(goalOf(d.id), el),
+  'next-done': async d => {
+    const t = S.I.task.get(+d.id);
+    S.justDone = +d.id;
+    try { await api('PATCH', `/api/tasks/${d.id}`, { status: 'done' }); } catch (ex) { S.justDone = null; render(); throw ex; }
+    if (S.route.view !== 'today' && t) toast(`Done: ${t.title}`, null, { label: 'Document it', act: 'doc-task', id: t.id });
+  },
+  'task-tomorrow': d => api('PATCH', `/api/tasks/${d.id}`, { planned_for: addDays(S.st.today, 1) }).then(() => toast('Moved to tomorrow')),
+  'task-today': d => api('PATCH', `/api/tasks/${d.id}`, { planned_for: S.st.today }).then(() => toast('Added to today')),
+  'next-skip': d => { S.skip.add(+d.id); render(); },
+  'j-view': d => { S.jview[d.id] = d.v; render(); },
+  'next-continue': () => { S.justDone = null; render(); },
+  'edit-goal': d => {
+    const g = goalOf(d.id);
+    const statusOpts = g.status === 'merged' ? [] : [{ name: 'status', label: 'Status', type: 'select', value: g.status, options: [['active', 'Active'], ['paused', 'Paused'], ['done', 'Finished'], ['archived', 'Archived']] }];
+    formModal({
+      title: 'Edit goal', fields: [...goalFields(g), ...statusOpts], submit: 'Save',
+      danger: { label: 'Delete', act: 'delete-goal', id: g.id },
+      onSubmit: v => api('PATCH', `/api/goals/${g.id}`, { ...cleanGoal(v), ...(v.status ? { status: v.status } : {}) }),
+    });
+  },
+  'delete-goal': d => {
+    const g = goalOf(d.id);
+    const n = treeIds(g).length - 1;
+    confirmModal('Delete this goal?', `“${esc(g.title)}”${n ? ` and its ${plural(n, 'side project')}` : ''} will be deleted with all steps, tasks, journal entries and photos. This can't be undone.`,
+      'Delete', async () => { await api('DELETE', `/api/goals/${g.id}`); go(g.parent_id ? `#/g/${g.parent_id}` : '#/hill'); toast('Deleted'); });
+  },
+  menu: (d, el) => {
+    const wrap = el.closest('.menu-wrap');
+    const on = !wrap.classList.contains('open');
+    wrap.classList.toggle('open', on);
+    el.setAttribute('aria-expanded', on);
+    if (on) { const f = wrap.querySelector('.menu-i'); if (f) f.focus(); }
+  },
+  'reopen-goal': d => api('PATCH', `/api/goals/${d.id}`, { status: 'active' }).then(() => toast('Reopened')),
+  'finish-goal': d => {
+    const g = goalOf(d.id);
+    confirmModal('Finish this goal?', `“${esc(g.title)}” moves to Finished. It stays in your colony, and its story page stays.`, 'Finish',
+      () => api('PATCH', `/api/goals/${g.id}`, { status: 'done' }));
+  },
+  branch: d => {
+    const p = goalOf(d.id);
+    formModal({
+      title: 'Start a side project',
+      intro: `Work on something on the side. <b>${esc(p.title)}</b> waits where it is, and you go back to it when you finish this.`,
+      fields: [
+        { name: 'title', label: 'Side project', placeholder: 'Temperature logger · Practice exam', autofocus: true },
+        { name: 'hours_per_week', label: 'Hours per week', type: 'number', min: 0, max: p.hours_per_week, step: 0.5, value: Math.max(1, Math.round(p.hours_per_week / 2 * 2) / 2), half: true,
+          hint: `Taken from ${esc(p.title)} until you finish.` },
+        { name: 'target_date', label: 'Finish by (optional)', type: 'date', half: true },
+        { name: 'fork_milestone_id', type: 'hidden', value: p.stats.current_milestone_id || '' },
+        { name: 'kind', type: 'hidden', value: 'project' },
+      ],
+      submit: 'Start',
+      onSubmit: async v => {
+        if (!v.title.trim()) throw new Error('Name the side project.');
+        const r = await api('POST', `/api/goals/${p.id}/branch`, { ...cleanGoal(v), fork_milestone_id: v.fork_milestone_id || null });
+        closeModal();
+        go(`#/g/${r.goal_id}`);
+        toast(`Side project started. ${p.title} waits for you.`);
+      },
+    });
+  },
+  merge: d => {
+    const b = goalOf(d.id);
+    const p = goalOf(b.parent_id);
+    const open = (S.I.tasksBy.get(b.id) || []).filter(t => t.status === 'todo').length;
+    formModal({
+      title: `Finish ${b.title}`,
+      intro: `You go back to <b>${esc(p.title)}</b> and its hours return to it.${open ? ` The ${plural(open, 'open task')} here will be dropped.` : ''}`,
+      fields: [
+        { name: 'note', label: 'What did you get out of it? (optional)', type: 'textarea', rows: 3, placeholder: 'Learned how I2C works; wrote my first driver' },
+        { name: 'merge_milestone_id', type: 'hidden', value: p.stats.current_milestone_id || '' },
+      ],
+      submit: 'Finish & go back',
+      onSubmit: async v => {
+        await api('POST', `/api/goals/${b.id}/merge`, { merge_milestone_id: v.merge_milestone_id || null, note: v.note });
+        closeModal();
+        go(`#/g/${p.id}`);
+      },
+    });
+  },
+  'select-ms': d => { S.sel[d.goal] = +d.id; render(); },
+  'open-goal': d => go(`#/g/${d.id}`),
+  'open-ms': d => { S.sel[d.goal] = +d.id; go(`#/g/${d.goal}`); },
+  'open-branch': d => go(`#/g/${d.id}`),
+  settings: () => settingsModal(),
+  'add-ms': d => formModal({
+    title: 'Add a step',
+    fields: [{ name: 'title', label: 'Step', placeholder: 'Chapter 3 · Wire up the sensor', autofocus: true }, { name: 'detail', label: 'Detail (optional)', type: 'textarea', rows: 2 }],
+    submit: 'Add',
+    onSubmit: async v => {
+      if (!v.title.trim()) throw new Error('Name the step.');
+      const r = await api('POST', '/api/milestones', { goal_id: +d.goal, ...v });
+      S.sel[d.goal] = r.milestone_id;
+      if (!(S.route.view === 'goal' && S.route.id === +d.goal && S.route.tab === 'path')) go(`#/g/${d.goal}`);
+      else render();
+    },
+  }),
+  'edit-ms': d => {
+    const m = S.I.ms.get(+d.id);
+    formModal({
+      title: 'Edit step',
+      fields: [{ name: 'title', label: 'Step', value: m.title }, { name: 'detail', label: 'Detail', type: 'textarea', rows: 3, value: m.detail }],
+      danger: { label: 'Delete', act: 'delete-ms', id: m.id },
+      onSubmit: v => api('PATCH', `/api/milestones/${m.id}`, v),
+    });
+  },
+  'delete-ms': d => {
+    const m = S.I.ms.get(+d.id);
+    const n = tasksOfMs(m.id).length;
+    confirmModal('Delete this step?', `“${esc(m.title)}”${n ? ` and its ${plural(n, 'task')}` : ''} will be deleted. Your journal entries stay.`, 'Delete',
+      () => api('DELETE', `/api/milestones/${m.id}`));
+  },
+  'ms-done': d => api('PATCH', `/api/milestones/${d.id}`, { status: d.v }),
+  'ms-move': d => api('POST', `/api/milestones/${d.id}/move`, { dir: +d.dir }),
+  'toggle-task': async d => {
+    const t = S.I.task.get(+d.id);
+    const wasDone = t.status === 'done';
+    await api('PATCH', `/api/tasks/${t.id}`, { status: wasDone ? 'todo' : 'done' });
+    if (wasDone) return;
+    if (!REDUCED) document.querySelectorAll(`.task [data-act="toggle-task"][data-id="${t.id}"]`).forEach(b => b.closest('.task').classList.add('pop'));
+    toast(`Done: ${t.title}`, null, { label: 'Document it', act: 'doc-task', id: t.id });
+  },
+  'task-move': d => api('POST', `/api/tasks/${d.id}/move`, { dir: +d.dir }),
+  'edit-task': d => {
+    const t = S.I.task.get(+d.id);
+    formModal({
+      title: 'Edit task',
+      fields: [
+        { name: 'title', label: 'Task', value: t.title },
+        { name: 'est_min', label: 'Minutes', type: 'number', min: 5, step: 5, value: t.est_min, half: true },
+        { name: 'due', label: 'Due (optional)', type: 'date', value: t.due || '', half: true },
+        { name: 'milestone_id', label: 'Step', type: 'select', value: t.milestone_id || '', options: stepOpts(t.goal_id, '(no step)') },
+      ],
+      danger: { label: 'Delete', act: 'delete-task', id: t.id },
+      onSubmit: v => api('PATCH', `/api/tasks/${t.id}`, { ...v, est_min: +v.est_min, due: v.due || null, milestone_id: v.milestone_id || null }),
+    });
+  },
+  'delete-task': async d => { await api('DELETE', `/api/tasks/${d.id}`); closeModal(); },
+  'add-res': d => resModal({ goal_id: +d.goal }),
+  'edit-res': d => resModal(S.I.res.get(+d.id)),
+  'delete-res': async d => { await api('DELETE', `/api/resources/${d.id}`); closeModal(); },
+  'res-start': d => api('PATCH', `/api/resources/${d.id}`, { status: 'active' }).then(() => toast('Moved to Using now')),
+  'res-done': d => api('PATCH', `/api/resources/${d.id}`, { status: 'done' }).then(() => toast('Finished')),
+  'res-log': d => {
+    const r = S.I.res.get(+d.id);
+    formModal({
+      title: r.title,
+      fields: [
+        { name: 'amount', label: `How many ${r.unit || 'units'}?`, type: 'number', min: 0, step: 1, value: 1, half: true },
+        { name: 'minutes', label: 'Minutes', type: 'number', min: 0, step: 5, value: 45, half: true },
+      ],
+      submit: 'Log',
+      onSubmit: v => api('POST', `/api/resources/${r.id}/log`, { amount: +v.amount, minutes: +v.minutes }).then(() => toast('Logged')),
+    });
+  },
+  'del-log': d => {
+    const c = S.I.commit.get(+d.id);
+    if (!c) return;
+    if (!c.doc) return api('DELETE', `/api/commits/${c.id}`).then(() => { if (S.modal) closeModal(); });
+    confirmModal('Delete this entry?', `“${esc(c.message)}”${c.photos.length ? ` and its ${plural(c.photos.length, 'photo')}` : ''} will be removed from your journal. This can't be undone.`,
+      'Delete', () => api('DELETE', `/api/commits/${c.id}`).then(() => toast('Deleted')));
+  },
+};
+
+function resModal(r) {
+  const editing = !!r.id;
+  formModal({
+    title: editing ? 'Edit resource' : 'Add a resource',
+    fields: [
+      { name: 'title', label: 'Title', value: r.title, placeholder: 'Calculus by Stewart', autofocus: true },
+      { name: 'kind', label: 'Kind', type: 'select', value: r.kind || 'book', half: true, options: [['book', 'Book'], ['course', 'Course'], ['video', 'Videos'], ['article', 'Article'], ['tool', 'Tool'], ['other', 'Other']] },
+      ...(editing ? [] : [{ name: 'status', label: 'Status', type: 'select', value: 'active', half: true, options: [['active', 'Using now'], ['queued', 'Up next'], ['done', 'Already finished']] }]),
+      { name: 'unit', label: 'Counted in', value: r.unit || 'chapters', half: true, placeholder: 'chapters, lessons, pages…' },
+      { name: 'total', label: 'How many in total', type: 'number', min: 0, value: r.total || 0, half: true, hint: '0 if you don\'t know.' },
+      { type: 'more', label: 'More', fields: [
+        { name: 'author', label: 'Author or provider', value: r.author },
+        { name: 'url', label: 'Link', value: r.url, placeholder: 'https://…' },
+        { name: 'milestone_id', label: 'Step', type: 'select', value: r.milestone_id || '', options: stepOpts(r.goal_id, '(whole goal)') },
+      ] },
+    ],
+    danger: editing ? { label: 'Delete', act: 'delete-res', id: r.id } : null,
+    submit: editing ? 'Save' : 'Add',
+    onSubmit: v => {
+      if (!v.title.trim()) throw new Error('Give it a title.');
+      const body = { ...v, total: +v.total || 0, milestone_id: v.milestone_id || null };
+      return editing ? api('PATCH', `/api/resources/${r.id}`, body) : api('POST', '/api/resources', { ...body, goal_id: r.goal_id });
+    },
+  });
+}
+
+const FORMS = {
+  'quick-task': async (v, form) => {
+    const title = v.title.trim();
+    if (!title) { form.querySelector('[name=title]').focus(); return; }
+    S.qaGoal = +v.goal;
+    await api('POST', '/api/tasks', { goal_id: +v.goal, title, est_min: +v.est || 30, today: true });
+    toast(`Added to today: ${title}`);
+    const again = document.querySelector('form[data-form="quick-task"] input[name=title]');
+    if (again) again.focus();
+  },
+  'add-task': async (v, form) => {
+    if (!v.title.trim()) return;
+    await api('POST', '/api/tasks', { goal_id: +form.dataset.goal, milestone_id: +form.dataset.ms, title: v.title, est_min: +v.est || 30 });
+    const again = document.querySelector(`form[data-form="add-task"][data-ms="${form.dataset.ms}"] input[name=title]`);
+    if (again) again.focus();
+  },
+};
+
+// a custom colour swatch: the colour picker sets its radio's value and selects it
+document.addEventListener('input', e => {
+  if (!e.target.matches || !e.target.matches('input[type=color][data-custom]')) return;
+  const sw = e.target.closest('.sw');
+  const radio = sw.querySelector('input[type=radio]');
+  radio.value = e.target.value;
+  radio.checked = true;
+  sw.style.setProperty('--sw', e.target.value);
+});
+
+// ------------------------------------------------------------------ events
+
+function formValues(form) {
+  const o = {};
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') o[el.name] = el.checked;
+    else if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; }
+    else if (el.type !== 'file') o[el.name] = el.value;
+  }
+  return o;
+}
+
+document.addEventListener('submit', async e => {
+  const form = e.target.closest('form[data-form]');
+  if (!form) return;
+  e.preventDefault();
+  const v = formValues(form);
+  const btn = form.querySelector('[type=submit], button:not([type])');
+  if (form.dataset.form === 'modal') {
+    if (!S.modal || !S.modal.onSubmit) return;
+    const token = S.modal;
+    const err = form.querySelector('.form-err');
+    if (btn) btn.disabled = true;
+    try {
+      await S.modal.onSubmit(v, form);
+      token.saved = true;
+      if (S.modal === token) closeModal();
+    } catch (ex) {
+      if (err && S.modal === token) { err.textContent = ex.message; err.hidden = false; } else toast(ex.message, 'error');
+    } finally { if (btn && btn.isConnected) btn.disabled = false; }
+    return;
+  }
+  const fn = FORMS[form.dataset.form];
+  if (!fn) return;
+  if (btn) btn.disabled = true;
+  try { await fn(v, form); } catch (ex) { toast(ex.message, 'error'); } finally { if (btn && btn.isConnected) btn.disabled = false; }
+});
+
+let downOnBack = false;
+document.addEventListener('mousedown', e => { downOnBack = e.target.classList.contains('modal-back'); });
+const closeMenus = except => document.querySelectorAll('.menu-wrap.open').forEach(w => {
+  if (w === except) return;
+  w.classList.remove('open');
+  const b = w.querySelector('[data-act="menu"]');
+  if (b) b.setAttribute('aria-expanded', 'false');
+});
+document.addEventListener('click', async e => {
+  if (e.target.classList.contains('modal-back') && downOnBack) { closeModal(); return; }
+  // a click anywhere closes open menus, except a click on the button that toggles that menu
+  const toggler = e.target.closest('[data-act="menu"]');
+  closeMenus(toggler ? toggler.closest('.menu-wrap') : null);
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const fn = ACT[el.dataset.act];
+  if (!fn) return;
+  e.preventDefault();
+  try { await fn(el.dataset, el, e); } catch (ex) { toast(ex.message, 'error'); }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.modal) { closeModal(); return; }
+  if (S.modal && S.modal.lb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { ACT.lb({ d: e.key === 'ArrowLeft' ? -1 : 1 }); return; }
+  if (e.key === 'Escape' && $('.menu-wrap.open')) {
+    const btn = $('.menu-wrap.open [data-act="menu"]');
+    closeMenus(null);
+    if (btn) btn.focus();
+    return;
+  }
+  const el = e.target;
+  if ((e.key === 'Enter' || e.key === ' ') && el.getAttribute && el.getAttribute('role') === 'button' && el.dataset.act) {
+    e.preventDefault(); el.click(); return;
+  }
+  const typing = /^(input|textarea|select)$/i.test(el.tagName || '') || el.isContentEditable;
+  if (S.modal || typing || e.ctrlKey || e.metaKey || e.altKey || !S.st) return;
+  if (e.key === 'j' || e.key === 'l' || e.key === 'c') { e.preventDefault(); entryModal(); }
+  else if (e.key === 'n') { e.preventDefault(); ACT['new-goal'](); }
+  else if (e.key === 't') go('#/today');
+  else if (e.key === 'h') go('#/hill');
+});
+
+// tooltips
+const tip = $('#tip');
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest && e.target.closest('[data-tip]');
+  if (!el) { tip.classList.remove('on'); return; }
+  tip.textContent = el.dataset.tip;
+  tip.classList.add('on');
+});
+document.addEventListener('mousemove', e => {
+  if (!tip.classList.contains('on')) return;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY + 16;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 10;
+  if (y + h > innerHeight - 8) y = e.clientY - h - 12;
+  tip.style.transform = `translate(${x}px, ${y}px)`;
+});
+document.addEventListener('mouseleave', () => tip.classList.remove('on'));
+
+let toastT;
+function toast(msg, kind, action) {
+  const t = $('#toast');
+  t.innerHTML = `<span class="toast-i">${kind === 'error' ? ICON.x : ICON.check}</span><span>${esc(msg)}</span>`
+    + (action ? `<button class="btn sm" data-act="${action.act}" data-id="${action.id}">${esc(action.label)}</button>` : '');
+  t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  t.className = 'on' + (kind ? ' ' + kind : '') + (action ? ' has-act' : '');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { t.className = ''; }, kind === 'error' ? 5000 : action ? 6000 : 2600);
+}
+
+// re-plan when the day rolls over or the tab comes back into view
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.st && !S.modal) api('GET', '/api/state').catch(() => {});
+});
+
+api('GET', '/api/state').catch(err => {
+  $('#main').innerHTML = `<div class="empty-card"><h2>Can't reach Ant's server</h2><p>${esc(err.message)}</p><p class="muted">Start it with <code>python main.py</code>.</p></div>`;
+});

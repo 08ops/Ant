@@ -1,0 +1,286 @@
+"""Ant: a personal colony for everything you're learning and building.
+
+    python main.py               open Ant in its own app window (closing the window stops Ant)
+    python main.py --shortcut    put an Ant icon on your Desktop, then exit
+    python main.py --browser     open in a normal browser tab instead
+    python main.py --no-window   only run the server
+    python main.py --port 5000   use another port (default 4268)
+    python main.py --db path.db  use another data file (default data/ant.db)
+"""
+import argparse
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(ROOT, "web")
+DATA = os.path.join(ROOT, "data")
+ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+MAX_BODY = 24 * 1024 * 1024          # journal entries carry photos
+PHOTO_NAME = re.compile(r"^/photos/([0-9a-f]{16,40}\.(?:jpg|png|webp))$")
+
+# Started from the Desktop icon (pythonw) there is no console: keep a log file instead.
+if sys.stdout is None or sys.stderr is None:
+    os.makedirs(DATA, exist_ok=True)
+    _log = open(os.path.join(DATA, "ant.log"), "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or _log
+    sys.stderr = sys.stderr or _log
+
+from ant.api import ApiError, dispatch  # noqa: E402
+from ant.db import DB  # noqa: E402
+
+
+class Server(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets two servers share a port; we want a clean "port busy" instead.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Ant/1.0"
+    db = None  # set in main()
+
+    def log_message(self, fmt, *args):  # keep the console quiet
+        pass
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+    def do_PATCH(self):
+        self._handle("PATCH")
+
+    def do_DELETE(self):
+        self._handle("DELETE")
+
+    def _handle(self, method):
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        if host not in ALLOWED_HOSTS:
+            return self._send(403, {"error": "forbidden host"})
+        path = urlparse(self.path).path
+        if not path.startswith("/api/"):
+            if method != "GET":
+                return self._send(405, {"error": "method not allowed"})
+            m = PHOTO_NAME.match(path)
+            if m:
+                return self._file(os.path.join(self.db.photo_dir, m.group(1)), cache=True)
+            return self._static(path)
+        # mutating calls must come from Ant's own page (blocks cross-site form posts)
+        if method != "GET" and self.headers.get("X-Ant") != "1":
+            return self._send(403, {"error": "missing X-Ant header"})
+        body = {}
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            return self._send(413, {"error": "request too large"})
+        if length:
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._send(400, {"error": "body must be a JSON object"})
+        try:
+            out = dispatch(self.db, method, path, body)
+            if path == "/api/export":
+                out.pop("state", None)
+                return self._send(200, out, download="ant-export.json")
+            self._send(200, out)
+        except ApiError as e:
+            self._send(e.status, {"error": str(e)})
+        except Exception as e:  # keep the server alive; show the error in the UI
+            traceback.print_exc()
+            self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def _static(self, path):
+        rel = "index.html" if path in ("", "/") else path.lstrip("/")
+        full = os.path.normpath(os.path.join(WEB, rel))
+        if not full.startswith(WEB + os.sep):
+            return self._send(404, {"error": "not found"})
+        return self._file(full)
+
+    def _file(self, full, cache=False):
+        if not os.path.isfile(full):
+            return self._send(404, {"error": "not found"})
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+            ctype += "; charset=utf-8"
+        with open(full, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        # photo names are random and never reused, so the window may keep them
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable" if cache else "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send(self, status, payload, download=None):
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+
+# ------------------------------------------------------------------ desktop window
+
+def find_app_browser():
+    """Edge or Chrome can show a page as a standalone app window (no tabs, no address bar)."""
+    names = [("Microsoft", "Edge", "Application", "msedge.exe"), ("Google", "Chrome", "Application", "chrome.exe")]
+    cands = []
+    for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            cands += [os.path.join(base, *n) for n in names]
+    cands += ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    cands += [shutil.which(n) for n in ("msedge", "microsoft-edge", "google-chrome", "chrome", "chromium", "chromium-browser")]
+    return next((c for c in cands if c and os.path.isfile(c)), None)
+
+
+def open_window(url):
+    """Open Ant in an app window. Returns the window's process, or None if we fell back to a browser tab."""
+    exe = find_app_browser()
+    if not exe:
+        webbrowser.open(url)
+        return None
+    profile = os.path.join(DATA, "window")   # own profile: the window is its own process and remembers its size
+    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no stray console
+    return subprocess.Popen(
+        [exe, f"--app={url}", f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+         "--window-size=1440,920", "--disable-features=Translate"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+
+
+def already_running(port):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=0.8) as r:
+            return json.loads(r.read().decode("utf-8")).get("ant") is True
+    except Exception:
+        return False
+
+
+def install_shortcut():
+    if os.name != "nt":
+        sys.exit("The Desktop shortcut is Windows-only. Run `python main.py` to start Ant.")
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    target = pyw if os.path.isfile(pyw) else sys.executable
+    icon = os.path.join(WEB, "ant.ico")
+    q = lambda s: s.replace("'", "''")  # noqa: E731  (PowerShell single-quoted string)
+    ps = (
+        "$d = [Environment]::GetFolderPath('Desktop');"
+        "$p = Join-Path $d 'Ant.lnk';"
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($p);"
+        f"$s.TargetPath = '{q(target)}';"
+        f"$s.Arguments = '\"{q(os.path.join(ROOT, 'main.py'))}\"';"
+        f"$s.WorkingDirectory = '{q(ROOT)}';"
+        + (f"$s.IconLocation = '{q(icon)}';" if os.path.isfile(icon) else "")
+        + "$s.Description = 'Ant: track what you are learning and building';"
+        "$s.Save(); Write-Output $p"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("Couldn't create the shortcut:\n" + (r.stderr or r.stdout))
+    print(f"  Shortcut created: {r.stdout.strip()}")
+    print("  Double-click Ant on your Desktop to open it.")
+
+
+# ------------------------------------------------------------------ main
+
+def main():
+    p = argparse.ArgumentParser(description="Ant: track what you're learning and building.")
+    p.add_argument("--port", type=int, default=4268)
+    p.add_argument("--db", default=os.path.join(DATA, "ant.db"))
+    p.add_argument("--browser", action="store_true", help="open in a normal browser tab")
+    p.add_argument("--no-window", "--no-browser", dest="no_window", action="store_true", help="only run the server")
+    p.add_argument("--shortcut", action="store_true", help="create a Desktop shortcut and exit")
+    args = p.parse_args()
+
+    if args.shortcut:
+        return install_shortcut()
+
+    # Ant already running (e.g. the icon was double-clicked twice): just show another window.
+    if already_running(args.port):
+        url = f"http://localhost:{args.port}/"
+        if args.browser:
+            webbrowser.open(url)
+        elif not args.no_window:
+            open_window(url)
+        print(f"  Ant is already running at {url}")
+        return
+
+    mimetypes.add_type("application/javascript", ".js")
+    mimetypes.add_type("text/css", ".css")
+    mimetypes.add_type("image/svg+xml", ".svg")
+    mimetypes.add_type("image/webp", ".webp")
+    Handler.db = DB(args.db)
+
+    server = None
+    for port in range(args.port, args.port + 10):
+        try:
+            server = Server(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if not server:
+        sys.exit(f"No free port between {args.port} and {args.port + 9}.")
+
+    url = f"http://localhost:{server.server_address[1]}/"
+    print(f"\n  Ant is running at {url}")
+    print(f"  Data: {os.path.abspath(args.db)}")
+
+    if args.no_window or args.browser:
+        if args.browser:
+            threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        print("  Press Ctrl+C to stop.\n")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\n  Ant stopped.")
+        finally:
+            server.server_close()
+        return
+
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    started = time.time()
+    proc = open_window(url)
+    print("  Close the Ant window (or press Ctrl+C) to stop.\n")
+    try:
+        if proc is not None:
+            proc.wait()
+            # A window that closes within seconds was handed to an Ant window that was already open:
+            # keep serving it until Ctrl+C.
+            if time.time() - started < 5:
+                while True:
+                    time.sleep(3600)
+        else:
+            while True:
+                time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown()
+        server.server_close()
+        print("  Ant stopped.")
+
+
+if __name__ == "__main__":
+    main()

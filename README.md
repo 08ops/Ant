@@ -1,0 +1,70 @@
+# Ant
+
+A personal tracker for what you're learning and building, made for documenting the work as you go.
+
+1. **Plan it.** Describe what you want to do, or paste a roadmap you got from Claude, or start from a
+   built-in plan. Ant turns it into a path of small steps, each with tasks of 15 to 90 minutes.
+2. **Do it bit by bit.** **Today** shows one task at a time under *Next up*. Finishing tasks earns XP
+   toward a daily goal you set and keeps your streak going. A task you don't finish carries over to
+   the next day, marked *from yesterday*, until you do it or move it to *Tomorrow*.
+3. **Document as you go.** After a task, or any time with `J`, add photos, screenshots and rough
+   notes. AI turns them into a clean journal entry. Each goal keeps a **Journal**.
+4. **Compile the story.** A goal's **Story** tab has AI read the whole journal (steps, entries and
+   photos) and write it up as one formatted document, shown right there. Edit it, compile it again
+   as you go, or download it as a single HTML file (photos included) to share.
+
+**Colony** is the home page: your goals drawn as an anthill. Each goal is a tunnel and each step a
+room: finished rooms hold stores, the room you're on glows, and the dashed ones are still to dig.
+Ants walk where you worked this week, and the mound grows as you level up. Click a room to open
+that step.
+
+**Adding a task:** type it in the *Add a task for today* box at the top of Colony or Today and pick
+the goal. It goes into the step you're on and onto today's list. Inside a goal, each step also has
+an *Add a task to this step* box.
+
+A goal can have **side projects** for detours. Each one gets its own path and journal, shows as a
+side tunnel in the colony, and is part of the main goal's story. Each goal also has **Resources**
+(books, courses, videos, tools) with your progress through them. Settings has Paper (light) and
+Night (dark) themes, accent colours, text size and your daily XP goal.
+
+## Run
+
+```
+python main.py              # opens Ant in its own window; closing the window stops it
+python main.py --shortcut   # puts an Ant icon on your Desktop
+python main.py --browser    # use a normal browser tab instead
+```
+
+Needs only Python 3.9+ (standard library). The app window uses Microsoft Edge or Chrome in app mode.
+Your data lives in `data/ant.db` (SQLite) and your photos in `data/photos/`. **Export** in the
+sidebar downloads your data as JSON; the photo files stay in `data/photos/`.
+
+Keys: `J` add to journal · `N` new goal · `T` today · `H` colony · `Esc` close.
+
+## AI: Claude or Gemini
+
+Ant uses AI in three places: making a plan, writing a journal entry from your notes and photos, and
+compiling a goal's journal into its story. It is told to use only what you wrote and showed, never to make
+up results.
+
+**With Claude (no setup).** Every AI button has a *Copy prompt for Claude* option. Paste the prompt
+into Claude (attach your photos there too), then paste Claude's answer back into Ant, which fills in
+the plan, the entry or the story from it.
+
+**With Gemini (free, automatic).** Add a free key and the buttons do it in place:
+
+1. Open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with Google and
+   choose **Create API key**.
+2. In Ant, click **Settings** (bottom of the sidebar) and paste the key.
+
+The key is kept only in `data/ant.db` on this computer. The page only ever shows its last 4
+characters, and it is left out of **Export**. You can also set `GEMINI_API_KEY` instead; a key saved
+in Settings wins. Ant uses `gemini-4-hydrogen` and switches to `gemini-3.5-flash-lite` on its own when
+the free quota runs out.
+
+## Layout
+
+- `main.py`: server and desktop window
+- `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
+  reading pasted plans (`plantext.py`), Gemini (`ai.py`), sample data (`sample.py`)
+- `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), styles

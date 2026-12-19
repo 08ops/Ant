@@ -1,0 +1,6 @@
+# Your goals, commits and the saved Gemini API key live here: keep it out of git.
+data/
+
+# Python bytecode
+__pycache__/
+*.pyc
