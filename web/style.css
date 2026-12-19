@@ -224,72 +224,109 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 .qa-min input { width: 68px; text-align: right; font-size: 15px; padding: 8px 8px; background: var(--surface-2); }
 @media (max-width: 860px) { .quick-add { flex-wrap: wrap; } .quick-add input[name=title] { flex-basis: calc(100% - 50px); } }
 
-.hill-wrap { overflow-x: auto; border-radius: 16px; border: 1px solid var(--line-2); min-height: 300px; box-shadow: var(--shadow);
-  background: linear-gradient(#fbf3e3, #f3e4c9 70%); }
-.hill { display: block; }
-.soil-a { stop-color: #cea574; }
-.soil-b { stop-color: #9c7049; }
-.mound-a { stop-color: #e2c194; }
-.mound-b { stop-color: #b98a59; }
-.strata { fill: none; stroke: rgba(255, 238, 210, .14); stroke-width: 12; }
-.peb { fill: rgba(78, 48, 22, .32); }
-.peb-l { fill: rgba(255, 240, 214, .32); }
-.root { fill: none; stroke: #86643f; stroke-width: 1.4; opacity: .6; }
-.mound { stroke: #a47645; stroke-width: 1.2; }
-.grain { fill: rgba(108, 70, 34, .42); }
-.grain-l { fill: rgba(255, 244, 220, .55); }
-.crater { fill: #3a2314; }
-.ground { stroke: #8a6440; stroke-width: 2; }
-.grass { fill: none; stroke: #6c8b37; stroke-width: 1.6; stroke-linecap: round; }
-.sun circle { fill: #f6cd6e; }
-.sun path { stroke: #efb948; stroke-width: 2.6; stroke-linecap: round; }
-.cloud { fill: #fffaf0; stroke: #e0cfb1; stroke-width: 1.2; }
-.t-wall { fill: none; stroke: #7a5335; stroke-width: 22; stroke-linecap: round; stroke-linejoin: round; }
-.t-hollow { fill: none; stroke: #482d19; stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; }
-.t-wall.sm { stroke-width: 14; }
-.t-hollow.sm { stroke-width: 8.5; }
-.t-plan { fill: none; stroke: rgba(66, 40, 20, .55); stroke-width: 2.6; stroke-dasharray: 2 7; stroke-linecap: round; }
-.t-plan.sm { stroke-width: 2; }
-.r-wall { fill: #7a5335; }
-.r-hollow { fill: #482d19; transition: fill .12s; }
-.r-store { fill: var(--c); }
-.r-egg { fill: #fbf3e2; }
-.r-glow { fill: none; stroke: var(--c); stroke-width: 3; animation: glow 2.4s ease-in-out infinite; }
-@keyframes glow { 50% { stroke-opacity: .3; } }
-.r-plan { fill: rgba(255, 240, 214, .16); stroke: rgba(66, 40, 20, .62); stroke-width: 1.7; stroke-dasharray: 3 4; transition: fill .12s; }
+.hill-wrap { overflow-x: auto; border-radius: 16px; border: 1px solid var(--line-2); min-height: 300px; box-shadow: var(--shadow); background: #5e4029; }
+.hill { display: block; --ink: #fbf0dc; --halo: rgba(38, 22, 10, .78); }
+/* sky */
+.sky-a { stop-color: #eee4cf; } .sky-b { stop-color: #f5d9ab; }
+.sun-a { stop-color: #fff3d2; stop-opacity: .95; } .sun-b { stop-color: #ffd893; stop-opacity: .42; } .sun-c { stop-color: #ffd893; stop-opacity: 0; }
+.sun { fill: #fff5dc; }
+.stars { display: none; }
+.hills-far { fill: #ddcba2; }
+.hills-near { fill: #c3b787; }
+/* soil */
+.soil-1 { stop-color: #ad8456; } .soil-2 { stop-color: #8e6540; } .soil-3 { stop-color: #563924; }
+.hum-a { stop-color: #4a311d; } .hum-b { stop-color: #4a311d; stop-opacity: 0; }
+.band-l { fill: rgba(255, 228, 186, .09); }
+.band-d { fill: rgba(48, 26, 10, .12); }
+.grit { opacity: .6; }
+.peb { fill: rgba(56, 34, 16, .38); }
+.peb-l { fill: rgba(255, 236, 205, .3); }
+.rock-a { stop-color: #dccfb8; } .rock-b { stop-color: #a49379; } .rock-c { stop-color: #665746; }
+.stone { stroke: rgba(44, 28, 14, .4); stroke-width: .7; }
+.root { fill: none; stroke: #573a22; stroke-linecap: round; opacity: .8; }
+.vig-a { stop-color: #140a04; stop-opacity: 0; } .vig-b { stop-color: #140a04; stop-opacity: .38; }
+/* surface */
+.ground { fill: none; stroke: #45301f; stroke-width: 1.6; }
+.grass { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+.grass.g0 { stroke: #6f8a3a; } .grass.g1 { stroke: #88a24b; } .grass.g2 { stroke: #556e2c; }
+.petal { fill: #f6eedd; } .heart { fill: #e1ad35; }
+.mound-a { stop-color: #cfa26c; } .mound-b { stop-color: #a97b4c; } .mound-c { stop-color: #7f5634; }
+.shade-a { stop-color: #28160a; stop-opacity: 0; } .shade-b { stop-color: #28160a; stop-opacity: .32; }
+.needle { fill: none; stroke-width: 1; stroke-linecap: round; }
+.needle.n0 { stroke: #87582a; } .needle.n1 { stroke: #64401f; } .needle.n2 { stroke: #b88a50; }
+.crumb.c0 { fill: rgba(66, 40, 20, .55); } .crumb.c1 { fill: #9a6e44; } .crumb.c2 { fill: rgba(244, 218, 176, .7); }
+.hole { fill: #26150a; }
+.rim { fill: none; stroke: rgba(246, 216, 172, .6); stroke-width: 1.2; stroke-linecap: round; }
+/* the nest */
+.t-wall { fill: none; stroke: rgba(222, 182, 132, .34); stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; }
+.t-wall.sm { stroke-width: 13; }
+.t-hollow { fill: none; stroke: #3a2314; stroke-width: 12.5; stroke-linecap: round; stroke-linejoin: round; }
+.t-hollow.sm { stroke-width: 7.5; }
+.t-ceil { fill: none; stroke: #21120a; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.t-ceil.sm { stroke-width: 2.8; }
+.t-floor { fill: none; stroke: rgba(176, 132, 86, .55); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.t-floor.sm { stroke-width: 1.2; }
+.t-plan { fill: none; stroke: rgba(255, 234, 200, .42); stroke-width: 2.2; stroke-dasharray: 1 7; stroke-linecap: round; }
+.t-plan.sm { stroke-width: 1.8; }
+.r-wall { fill: rgba(222, 182, 132, .34); }
+.room-a { stop-color: #4a2e1a; } .room-b { stop-color: #1f1108; }
+.r-floor { fill: none; stroke: rgba(176, 132, 86, .5); stroke-width: 1.6; stroke-linecap: round; }
+.r-store { fill: color-mix(in srgb, var(--c) 40%, #a07c4a); }
+.r-seed { fill: #e2c487; }
+.r-egg { fill: #f8f0e0; stroke: rgba(120, 90, 50, .45); stroke-width: .5; }
+.r-glow { fill: color-mix(in srgb, var(--c) 25%, #ffc56a); opacity: .55; animation: glow 2.6s ease-in-out infinite; }
+@keyframes glow { 50% { opacity: .22; } }
+.r-ring { fill: none; stroke: color-mix(in srgb, var(--c) 55%, #ffe1a6); stroke-width: 1.8; }
+.r-crumb { fill: #b88f5f; }
+.r-plan { fill: rgba(255, 234, 200, .05); stroke: rgba(255, 234, 200, .45); stroke-width: 1.3; stroke-dasharray: 1.5 4; stroke-linecap: round; transition: fill .12s, stroke .12s; }
+.r-hit { fill: transparent; stroke: transparent; stroke-width: 1.4; transition: fill .12s, stroke .12s; }
 .room { cursor: pointer; }
-.room:hover .r-hollow { fill: #61401f; }
-.room.todo:hover .r-plan { fill: rgba(255, 240, 214, .38); stroke: #3a2314; }
-.ant-b { fill: #b8461c; }
-.ant-l { stroke: #8f3311; stroke-width: 1.05; fill: none; stroke-linecap: round; }
+.room:hover .r-hit { fill: rgba(255, 232, 190, .1); stroke: rgba(255, 236, 205, .6); }
+.room.todo:hover .r-plan { fill: rgba(255, 234, 200, .16); stroke: rgba(255, 240, 215, .85); }
+/* ants */
+.ant-b { fill: #a8431a; }
+.ant-g { fill: #4b1e0c; }
+.ant-h { fill: rgba(255, 222, 190, .4); }
+.ant-l { stroke: #3a190b; stroke-width: .8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .ant { pointer-events: none; }
 .dig { transform-box: fill-box; transform-origin: center; animation: dig .5s ease-in-out infinite alternate; }
 @keyframes dig { to { transform: rotate(9deg) translateX(1px); } }
-.tag-l { cursor: pointer; filter: drop-shadow(0 2px 2px rgba(60, 35, 10, .28)); }
-.tag-bg { fill: #fffbf2; stroke: #c9b18c; stroke-width: 1; }
-.tag-l:hover .tag-bg { fill: #ffffff; stroke: #8a6a44; }
-.tag-c { fill: var(--c); }
-.tag-t { fill: #2a1f14; font: 600 14px var(--font); }
-.tag-s { fill: #6b563c; font: 600 12.5px var(--font); }
+/* names, written in the soil */
+.tag-l { cursor: pointer; }
+.tag-c { fill: var(--c); stroke: rgba(255, 240, 215, .85); stroke-width: 1.5; }
+.tag-t { fill: var(--ink); font: 600 17px var(--serif); paint-order: stroke; stroke: var(--halo); stroke-width: 3.2px; stroke-linejoin: round; letter-spacing: .01em; }
+.tag-s { fill: #e6cfa8; font: italic 500 14px var(--serif); }
+.tag-l:hover .tag-t { fill: #fff; text-decoration: underline; text-decoration-thickness: 1px; }
 .side-l { cursor: pointer; }
-.side-l text { fill: #fff4e2; font: 600 13px var(--hand); paint-order: stroke; stroke: rgba(58, 35, 18, .88); stroke-width: 3.5px; stroke-linejoin: round; }
-.side-l:hover text { fill: #ffffff; }
+.side-l text { fill: #f3e2c3; font: italic 600 14px var(--serif); paint-order: stroke; stroke: var(--halo); stroke-width: 3px; stroke-linejoin: round; }
+.side-l:hover text { fill: #fff; }
 .faded { opacity: .55; }
-.focus path { stroke: #fff4e2; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.focus text { fill: #fff4e2; font: 700 13.5px var(--hand); paint-order: stroke; stroke: rgba(58, 35, 18, .92); stroke-width: 3.5px; }
-.sign-post { fill: #7a5232; }
-.sign-board { fill: #a8774a; stroke: #6c4a2b; stroke-width: 1.5; }
-.sign-t { fill: #fff4e0; font: 700 15px var(--serif); }
-.sign-s { fill: #f6dfba; font: 600 11.5px var(--font); }
-:root[data-theme=dark] .hill-wrap { background: linear-gradient(#18202e, #2b2a33 75%); border-color: var(--line); }
-:root[data-theme=dark] .sun circle { fill: #efe2bd; }
-:root[data-theme=dark] .sun path { display: none; }
-:root[data-theme=dark] .cloud { fill: #343441; stroke: #44445a; }
-:root[data-theme=dark] .soil-a { stop-color: #8f6b48; }
-:root[data-theme=dark] .soil-b { stop-color: #5e4329; }
-:root[data-theme=dark] .mound-a { stop-color: #a8835c; }
-:root[data-theme=dark] .mound-b { stop-color: #7c5a39; }
-:root[data-theme=dark] .grass { stroke: #4f6a2e; }
+.focus path { stroke: var(--ink); stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.focus text { fill: var(--ink); font: italic 700 14px var(--serif); paint-order: stroke; stroke: var(--halo); stroke-width: 3.2px; stroke-linejoin: round; }
+/* night */
+:root[data-theme=dark] .hill-wrap { background: #2a1d13; border-color: var(--line); }
+:root[data-theme=dark] .hill { --ink: #f1e3ca; --halo: rgba(8, 5, 2, .85); }
+:root[data-theme=dark] .sky-a { stop-color: #0d1424; } :root[data-theme=dark] .sky-b { stop-color: #27304a; }
+:root[data-theme=dark] .sun-a { stop-color: #dfe6ff; stop-opacity: .42; } :root[data-theme=dark] .sun-b { stop-color: #aebbe6; stop-opacity: .12; }
+:root[data-theme=dark] .sun-c { stop-color: #aebbe6; stop-opacity: 0; }
+:root[data-theme=dark] .sun { fill: #ece8d8; }
+:root[data-theme=dark] .stars { display: inline; fill: rgba(232, 238, 255, .7); }
+:root[data-theme=dark] .hills-far { fill: #222b42; } :root[data-theme=dark] .hills-near { fill: #1a2131; }
+:root[data-theme=dark] .soil-1 { stop-color: #6c4f33; } :root[data-theme=dark] .soil-2 { stop-color: #4d3724; } :root[data-theme=dark] .soil-3 { stop-color: #2a1d13; }
+:root[data-theme=dark] .hum-a { stop-color: #261910; } :root[data-theme=dark] .hum-b { stop-color: #261910; }
+:root[data-theme=dark] .rock-a { stop-color: #a69886; } :root[data-theme=dark] .rock-b { stop-color: #746856; } :root[data-theme=dark] .rock-c { stop-color: #42382d; }
+:root[data-theme=dark] .root { stroke: #3a2717; }
+:root[data-theme=dark] .ground { stroke: #241810; }
+:root[data-theme=dark] .grass.g0 { stroke: #42602b; } :root[data-theme=dark] .grass.g1 { stroke: #557236; } :root[data-theme=dark] .grass.g2 { stroke: #324a20; }
+:root[data-theme=dark] .petal { fill: #cfcabb; } :root[data-theme=dark] .heart { fill: #b89235; }
+:root[data-theme=dark] .mound-a { stop-color: #8f6d4a; } :root[data-theme=dark] .mound-b { stop-color: #6c4f34; } :root[data-theme=dark] .mound-c { stop-color: #4a3523; }
+:root[data-theme=dark] .needle.n0 { stroke: #5e3d1e; } :root[data-theme=dark] .needle.n1 { stroke: #432a15; } :root[data-theme=dark] .needle.n2 { stroke: #7c5c36; }
+:root[data-theme=dark] .crumb.c1 { fill: #6e4f33; } :root[data-theme=dark] .crumb.c2 { fill: rgba(200, 175, 140, .45); }
+:root[data-theme=dark] .rim { stroke: rgba(200, 172, 132, .45); }
+:root[data-theme=dark] .t-wall { stroke: rgba(190, 150, 105, .22); } :root[data-theme=dark] .r-wall { fill: rgba(190, 150, 105, .22); }
+:root[data-theme=dark] .t-hollow { stroke: #1d120a; } :root[data-theme=dark] .t-ceil { stroke: #0e0804; }
+:root[data-theme=dark] .t-floor, :root[data-theme=dark] .r-floor { stroke: rgba(150, 114, 78, .4); }
+:root[data-theme=dark] .room-a { stop-color: #2c1b10; } :root[data-theme=dark] .room-b { stop-color: #110904; }
 
 
 .gcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
@@ -790,7 +827,7 @@ a.chip .i { color: var(--c); }
 .tr-path { fill: none; stroke: var(--amber); stroke-width: 5; stroke-linecap: round; stroke-dasharray: .1 11; animation: tour-march 1s linear infinite; }
 .tr-head { fill: none; stroke: var(--amber); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes tour-march { to { stroke-dashoffset: -11.1; } }
-.tr-ant .ant-b { stroke: #fff1dc; stroke-width: .7; }
+.tr-ant .ant-b, .tr-ant .ant-g { stroke: #fff1dc; stroke-width: .7; }
 .tr-ant .ant-l { stroke: #fff1dc; }
 .tour-card { position: fixed; left: 0; top: 0; width: 340px; max-width: calc(100vw - 32px); pointer-events: auto; background: var(--surface); color: var(--text);
   border: 1px solid var(--line-2); border-radius: 14px; padding: 22px 22px 16px; box-shadow: var(--shadow-lg), 0 24px 60px rgba(20, 12, 4, .45);
