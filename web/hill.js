@@ -270,5 +270,5 @@ const Hill = (() => {
     return out.join('\n');
   }
 
-  return { colony };
+  return { colony, ant: ANT };
 })();

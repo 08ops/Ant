@@ -133,6 +133,7 @@ function setState(st, changed) {
   applyLook(st.look);
   render();
   if (changed && prev) celebrate(prev, st);
+  if (!prev && st.look.tour !== 'done') setTimeout(() => Tour.start(), 700);   // first time in: show the guide
 }
 
 const goalOf = id => S.I.goal.get(+id);
@@ -187,6 +188,7 @@ const ICON = {
   clock: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.6V8l2.4 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   more: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="3.3" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="12.7" cy="8" r="1.5" fill="currentColor"/></svg>',
   trash: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.8 4.4h10.4M6.2 4.4V2.8h3.6v1.6M4.4 4.4l.7 9.2h5.8l.7-9.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  guide: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 15V2M8 3h4.6l1.6 1.8-1.6 1.8H8M8 8.2H3.4L1.8 10l1.6 1.8H8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   gear: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   next: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   camera: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2 5.2h2.6L5.8 3.4h4.4l1.2 1.8H14v7.6H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
@@ -303,6 +305,7 @@ function renderSide() {
       <button class="btn block" data-act="entry">${ICON.camera} Add to journal <kbd>J</kbd></button>
       <div class="foot-links">
         <button class="link" data-act="settings">${ICON.gear} Settings${S.st.ai.configured ? '' : '<i class="dot-s" data-tip="Add a free Gemini key for AI help"></i>'}</button>
+        <button class="link" data-act="tour">${ICON.guide} Guide</button>
         <a href="/api/export" download="ant-export.json" data-tip="Download everything as a file">Export</a>
       </div>
     </div>`;
@@ -1748,6 +1751,10 @@ const ACT = {
   'task-today': d => api('PATCH', `/api/tasks/${d.id}`, { planned_for: S.st.today }).then(() => toast('Added to today')),
   'next-skip': d => { S.skip.add(+d.id); render(); },
   'j-view': d => { S.jview[d.id] = d.v; render(); },
+  tour: () => Tour.start(),
+  'tour-next': () => Tour.next(),
+  'tour-back': () => Tour.back(),
+  'tour-skip': () => Tour.stop(false),
   'next-continue': () => { S.justDone = null; render(); },
   'edit-goal': d => {
     const g = goalOf(d.id);
@@ -2016,6 +2023,7 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (Tour.on) { Tour.key(e); return; }
   if (e.key === 'Escape' && S.modal) { closeModal(); return; }
   if (S.modal && S.modal.lb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { ACT.lb({ d: e.key === 'ArrowLeft' ? -1 : 1 }); return; }
   if (e.key === 'Escape' && $('.menu-wrap.open')) {

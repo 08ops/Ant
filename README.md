@@ -39,6 +39,9 @@ Needs only Python 3.9+ (standard library). The app window uses Microsoft Edge or
 Your data lives in `data/ant.db` (SQLite) and your photos in `data/photos/`. **Export** in the
 sidebar downloads your data as JSON; the photo files stay in `data/photos/`.
 
+The first time Ant opens, a short guide shows you around: a trail of ants points at each thing to
+click. **Guide** at the bottom of the sidebar plays it again.
+
 Keys: `J` add to journal · `N` new goal · `T` today · `H` colony · `Esc` close.
 
 ## AI: Claude or Gemini

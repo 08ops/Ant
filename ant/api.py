@@ -23,6 +23,7 @@ LOOK = {
     "accent": ("amber", ("amber", "blue", "green", "pink", "violet", "coral")),
     "size": ("100", ("90", "100", "110", "125")),
     "daily_xp": ("30", ("10", "20", "30", "50", "80")),     # points a day that count as "goal met"
+    "tour": ("", ("", "done")),                             # the first-run guide, once finished or skipped
 }
 AUTO_KINDS = ("create", "branch", "merge", "milestone", "finish", "plan")
 PHOTO_TYPES = {"image/jpeg": ("jpg", (b"\xff\xd8\xff",)), "image/png": ("png", (b"\x89PNG\r\n\x1a\n",)),
