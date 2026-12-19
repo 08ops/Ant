@@ -256,8 +256,7 @@ const Hill = (() => {
     });
 
     if (!rows.length) {
-      out.push(`<ellipse class="r-plan" cx="${cx}" cy="${G + 104}" rx="34" ry="22"/>`
-        + `<text class="hint-t" x="${cx}" y="${G + 150}" text-anchor="middle">your first goal digs the first room</text>`);
+      out.push(`<ellipse class="r-plan" cx="${cx}" cy="${G + 104}" rx="34" ry="22"/>`);
     }
 
     // ants: in the tunnels you worked in this week, down the shaft, and on the mound

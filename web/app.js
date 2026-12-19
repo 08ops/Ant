@@ -218,8 +218,8 @@ function paceHTML(g) {
   let tip = `${g.hours_per_week} h/week.`;
   if (p.finish) tip += ` At ${fmtMin(g.stats.daily_min)} a day you finish around ${fmtDate(p.finish, true)}.`;
   if (g.target_date && p.need_hpw != null) tip += ` Your target, ${fmtDate(g.target_date, true)}, needs about ${p.need_hpw} h/week.`;
-  if (p.state === 'empty') tip = 'Plan some steps so Ant can line up your tasks.';
-  if (p.state === 'no_time') tip = 'Side projects are using all of this goal\'s hours. Raise its hours per week in Edit goal.';
+  if (p.state === 'empty') tip = 'No steps yet';
+  if (p.state === 'no_time') tip = 'No hours left: side projects use them all';
   return `<span class="pace ${cls}" data-tip="${esc(tip)}"><i>${icon}</i>${esc(p.label)}</span>`;
 }
 
@@ -288,7 +288,7 @@ function renderSide() {
   const nav = (hash, icon, label, on, extra = '') => `<a class="nav-item${on ? ' on' : ''}" href="${hash}">${icon}<span>${label}</span>${extra}</a>`;
   return `
     <a class="brand" href="#/hill"><img class="brand-logo" src="favicon.svg" alt="" width="28" height="28"><span>ant</span></a>
-    <a class="xp-mini" href="#/today" data-tip="Points today toward your daily goal of ${xp.goal}">
+    <a class="xp-mini" href="#/today" data-tip="Daily goal">
       ${ring(xp.today / xp.goal, '', ' sm')}<span><b>${xp.today}</b> / ${xp.goal} XP</span>
       <span class="streak${S.st.streak ? '' : ' off'}">${ICON.flame}${S.st.streak}</span></a>
     <nav class="nav">
@@ -296,7 +296,7 @@ function renderSide() {
       ${nav('#/today', ICON.sun, 'Today', S.route.view === 'today', open ? `<span class="count" data-tip="Tasks left today">${open}</span>` : '')}
     </nav>
     <div class="side-head">Goals<button class="icon-btn" data-act="new-goal" data-tip="New goal (N)" aria-label="New goal">${ICON.plus}</button></div>
-    <div class="tree">${active.map(g => treeItem(g, 0)).join('') || '<p class="side-empty">No goals yet.</p>'}
+    <div class="tree">${active.map(g => treeItem(g, 0)).join('') }
       ${group('Paused', roots.filter(g => g.status === 'paused'))}
       ${group('Finished', roots.filter(g => g.status === 'done' || g.status === 'archived'))}</div>
     <div class="side-foot">
@@ -322,12 +322,10 @@ function renderHill() {
   const roots = kidsOf(0).filter(g => g.status !== 'archived');
   if (!roots.length) {
     return `
-      <header class="head"><div><h1>Your colony</h1><p class="sub">Every goal you take on digs a tunnel in this hill.</p></div></header>
+      <header class="head"><div><h1>Your colony</h1></div></header>
       <section class="hill-wrap" data-hill></section>
       <div class="empty">
         <h2>Start with one goal</h2>
-        <p>Describe what you want to learn or build, or paste a plan you made with Claude. Ant splits it into small tasks,
-        and as you go you add photos and notes that AI turns into a journal of the whole thing.</p>
         <div class="row"><button class="btn primary" data-act="new-goal">${ICON.plus} New goal</button><button class="btn" data-act="load-sample">Try a sample</button></div>
       </div>`;
   }
@@ -342,8 +340,6 @@ function renderHill() {
     </header>
     ${homeNext()}
     <section class="hill-wrap" data-hill></section>
-    <div class="hill-key"><span><i class="k-done"></i>finished step</span><span><i class="k-now"></i>where you are</span><span><i class="k-todo"></i>still to dig</span>
-      <span class="hk-note">Ants show where you worked this week. Click a room to open that step.</span></div>
     ${open.length ? `<section class="section"><h2>Goals</h2><div class="gcards">${open.map(goalCard).join('')}</div></section>` : ''}
     ${closed.length ? `<section class="section"><h2>Finished</h2><div class="gcards">${closed.map(goalCard).join('')}</div></section>` : ''}`;
 }
@@ -457,8 +453,7 @@ function homeNext() {
   const t = nextUp();
   const qa = quickAdd(true);
   if (!t) {
-    return qa ? `<section class="home-next quiet"><div class="hn-main"><span class="hn-k">Next up</span><b class="hn-t">Nothing planned right now</b>
-      <span class="hn-m">Add a task below, or open a goal and plan more steps.</span></div></section>${qa}` : '';
+    return qa ? `<section class="home-next quiet"><div class="hn-main"><span class="hn-k">Next up</span><b class="hn-t">Nothing planned right now</b></div></section>${qa}` : '';
   }
   const g = goalOf(t.goal_id);
   const m = t.milestone_id ? S.I.ms.get(t.milestone_id) : null;
@@ -483,9 +478,9 @@ function xpCard() {
   }).join('');
   return `<section class="xp-card">
       <div class="xp-goal">${ring(xp.today / xp.goal, `<b>${xp.today}</b><small>of ${xp.goal}</small>`, ' lg')}
-        <div><b>Daily goal</b><span>${met ? 'Reached. Nice work.' : `${xp.goal - xp.today} XP to go`}</span></div></div>
+        <div><b>Daily goal</b><span>${met ? 'Reached' : `${xp.goal - xp.today} XP to go`}</span></div></div>
       <div class="xp-stat"><span class="xp-flame${streak ? '' : ' off'}">${ICON.flame}</span>
-        <div><b>${streak ? `${plural(streak, 'day')} in a row` : 'No streak yet'}</b><span>${streak ? 'Keep it going today' : 'Meet your goal to start one'}</span></div></div>
+        <div><b>${streak ? `${plural(streak, 'day')} in a row` : 'No streak yet'}</b></div></div>
       <div class="xp-lvl"><b>Level ${xp.level}</b><span>${xp.total} XP · ${xp.next - xp.total} to level ${xp.level + 1}</span>${bar(lvlP, 'var(--amber)')}</div>
       <div class="xp-week" aria-label="Points over the last 7 days">${week}</div>
     </section>`;
@@ -501,7 +496,7 @@ function nextCard() {
       return `<section class="next done" style="--c:${g.color}">
           <div class="next-k">${ICON.check} Done: ${esc(t.title)}</div>
           <h2 class="next-t">How did it go?</h2>
-          <p class="next-p">Add a photo, a screenshot or a few rough words, and it goes in your journal${S.st.ai.configured ? '. Gemini can write it up for you' : ''}. <b>+15 XP</b></p>
+          <div class="next-m"><span>${ICON.bolt}+15 XP</span></div>
           <div class="next-a"><button class="btn primary big" data-act="doc-task" data-id="${t.id}">${ICON.camera} Document it</button>
             <button class="btn ghost big" data-act="next-continue">Next task ${ICON.next}</button></div>
         </section>`;
@@ -514,7 +509,6 @@ function nextCard() {
     return `<section class="next quiet">
         <div class="next-k">Next up</div>
         <h2 class="next-t">${any ? 'Nothing left on your list' : 'No goals yet'}</h2>
-        <p class="next-p">${any ? 'Add a task above, plan more steps in a goal, or write about what you did.' : 'Create a goal, describe what you want, and Ant breaks it into small tasks.'}</p>
         <div class="next-a">${any ? `<button class="btn primary" data-act="entry">${ICON.camera} Add to journal</button>` : `<button class="btn primary" data-act="new-goal">${ICON.plus} New goal</button><button class="btn" data-act="load-sample">Try a sample</button>`}</div>
       </section>`;
   }
@@ -541,7 +535,6 @@ function renderToday() {
   const all = todayItems();
   const open = all.filter(x => !x.done && (!nxt || x.task.id !== nxt.id));
   const done = all.filter(x => x.done);
-  const carried = open.filter(x => x.carried).length;
   const days = [];
   for (let i = 1; i <= 6; i++) {
     const day = addDays(st.today, i);
@@ -559,7 +552,7 @@ function renderToday() {
     <div class="today-grid">
       <div class="today-main">
         ${nextCard()}
-        ${open.length ? `<section class="section"><h2>Also on your list${carried ? `<span class="h2-note">${carried === 1 ? '1 carried over' : `${carried} carried over`} from earlier</span>` : ''}</h2>
+        ${open.length ? `<section class="section"><h2>Also on your list</h2>
           <div class="list">${open.map(x => taskRow(x.task, { chunk: x, goal: true, today: true })).join('')}</div></section>` : ''}
         ${done.length ? `<section class="section"><details class="fold"><summary>${ICON.down}<h2>Done today</h2><span class="count">${done.length}</span></summary>
           <div class="list">${done.map(x => taskRow(x.task, { goal: true })).join('')}</div></details></section>` : ''}
@@ -580,15 +573,15 @@ function taskRow(t, o = {}) {
   else if (!done) meta = fmtMin(t.est_min) + (t.span && t.span.start ? ` · ${fmtDay(t.span.start)}` : '');
   const late = !done && t.due && t.span && t.span.end && t.span.end > t.due;
   const carried = o.chunk && o.chunk.carried && t.planned_for
-    ? `<span class="carry" data-tip="${esc(`Not finished on ${longDay(t.planned_for)}, so it stays on your list`)}">${carryWord(t.planned_for)}</span>` : '';
-  const doc = entry ? `<button class="icon-btn doc${entry.doc ? ' has' : ''}" data-act="doc-task" data-id="${t.id}" aria-label="${entry.doc ? 'Open journal entry' : 'Document it'}" data-tip="${entry.doc ? 'In your journal: open it' : 'Document it: a photo or a note (+15 XP)'}">${entry.doc ? ICON.journal : ICON.camera}</button>` : '';
-  const later = o.today && !done ? `<button class="icon-btn" data-act="task-tomorrow" data-id="${t.id}" aria-label="Move to tomorrow" data-tip="Not today: move it to tomorrow">${ICON.right}</button>` : '';
+    ? `<span class="carry" data-tip="${esc(`Planned for ${longDay(t.planned_for)}`)}">${carryWord(t.planned_for)}</span>` : '';
+  const doc = entry ? `<button class="icon-btn doc${entry.doc ? ' has' : ''}" data-act="doc-task" data-id="${t.id}" aria-label="${entry.doc ? 'Open journal entry' : 'Document it'}" data-tip="${entry.doc ? 'Open journal entry' : 'Document it'}">${entry.doc ? ICON.journal : ICON.camera}</button>` : '';
+  const later = o.today && !done ? `<button class="icon-btn" data-act="task-tomorrow" data-id="${t.id}" aria-label="Move to tomorrow" data-tip="Tomorrow">${ICON.right}</button>` : '';
   return `<div class="task${done ? ' done' : ''}"${g ? ` style="--c:${g.color}"` : ''}>
       <button class="check" data-act="toggle-task" data-id="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}">${ICON.check}</button>
       <span class="tt">${esc(t.title)}</span>
       ${carried}
       ${g ? `<a class="tgoal" href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>` : ''}
-      ${late ? `<span class="late" data-tip="At this pace it lands after its due date, ${fmtDate(t.due)}">late</span>` : ''}
+      ${late ? `<span class="late" data-tip="Due ${fmtDate(t.due)}">late</span>` : ''}
       <span class="tmeta">${meta}</span>
       ${doc}
       ${o.noTools ? '' : `<span class="tools">${later}${o.chunk || done ? '' : `<button class="icon-btn" data-act="task-move" data-id="${t.id}" data-dir="-1" aria-label="Move up">${ICON.up}</button>
@@ -710,14 +703,12 @@ function selectedMs(g) {
 }
 
 function emptyPath(g) {
-  const ai = S.st.ai.configured;
   return `<div class="empty plan-empty">
       <h2>Plan the way</h2>
-      <p>Turn <b>${esc(g.title)}</b> into a path of small steps you can tick off one at a time.</p>
       <div class="plan-cards">
-        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="describe">${ICON.spark}<b>Describe it</b><span>Say what you want in your own words. ${ai ? 'Gemini' : 'Claude'} breaks it into tasks.</span></button>
-        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="paste">${ICON.copy}<b>Paste a plan</b><span>A roadmap from Claude, a syllabus, any list.</span></button>
-        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="starter">${ICON.flag}<b>Starter plan</b><span>Ant's built-in steps for this kind of goal.</span></button>
+        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="describe">${ICON.spark}<b>Describe it</b></button>
+        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="paste">${ICON.copy}<b>Paste a plan</b></button>
+        <button class="plan-card" data-act="plan" data-id="${g.id}" data-mode="starter">${ICON.flag}<b>Starter plan</b></button>
       </div>
       <button class="link" data-act="add-ms" data-goal="${g.id}">or add a step yourself</button>
     </div>`;
@@ -738,7 +729,7 @@ function stepPanel(g, m) {
         </span></div>
       <h2>${esc(m.title)}</h2>
       ${m.detail ? `<p class="ch-detail">${esc(m.detail)}</p>` : ''}
-      <div class="tasks">${tasks.map(t => taskRow(t)).join('') || '<p class="muted small">No tasks yet. Add small things you can finish in one sitting.</p>'}</div>
+      <div class="tasks">${tasks.map(t => taskRow(t)).join('') }</div>
       <form class="add-task" data-form="add-task" data-goal="${g.id}" data-ms="${m.id}">
         <span class="at-plus">${ICON.plus}</span>
         <input name="title" placeholder="Add a task to this step…" autocomplete="off" required>
@@ -787,9 +778,7 @@ function resCard(r) {
 function renderResources(g) {
   const res = S.I.resBy.get(g.id) || [];
   const grp = (label, list) => list.length ? `<section class="section"><h2>${label}<span class="h2-note">${list.length}</span></h2><div class="res-grid">${list.map(resCard).join('')}</div></section>` : '';
-  return `<div class="tab-intro"><p>Books, courses, videos and links you use for this goal. Log progress as you go: it earns XP and goes into your story.</p>
-      <button class="btn primary" data-act="add-res" data-goal="${g.id}">${ICON.plus} Add a resource</button></div>
-    ${res.length ? '' : `<div class="empty-card"><h2>Nothing here yet</h2><p>Add the book you're reading, the course you're taking or the videos you're following. Ones you've already finished help AI plan your next steps.</p></div>`}
+  return `<div class="tab-intro"><button class="btn primary" data-act="add-res" data-goal="${g.id}">${ICON.plus} Add a resource</button></div>
     ${grp('Using now', res.filter(r => r.status === 'active'))}
     ${grp('Up next', res.filter(r => r.status === 'queued'))}
     ${grp('Finished', res.filter(r => r.status === 'done'))}`;
@@ -891,12 +880,11 @@ function renderJournal(g) {
       <button class="${view === 'written' ? 'on' : ''}" data-act="j-view" data-id="${g.id}" data-v="written" aria-pressed="${view === 'written'}">Written up <span>${written.length}</span></button>
       <button class="${view === 'all' ? 'on' : ''}" data-act="j-view" data-id="${g.id}" data-v="all" aria-pressed="${view === 'all'}">Everything <span>${list.length}</span></button></div>` : '';
   return `<div class="tab-intro"><p>${sum}</p>${seg}</div>
-    ${list.length ? '' : `<div class="empty-card"><h2>Nothing here yet</h2><p>As you work, add photos, screenshots and rough notes. ${S.st.ai.configured ? 'Gemini' : 'Claude'} turns them into clean entries, and later your story.</p></div>`}
-    ${list.length && view === 'written' && !written.length ? `<div class="empty-card"><h2>Nothing written up yet</h2><p>Add a photo or a few notes to something you did and it shows here as a page.</p>
-      <button class="btn" data-act="j-view" data-id="${g.id}" data-v="all">See everything you've logged</button></div>` : ''}
+    ${list.length ? '' : `<div class="empty-card"><h2>Nothing here yet</h2><button class="btn primary" data-act="entry" data-goal="${g.id}">${ICON.camera} Add to journal</button></div>`}
+    ${list.length && view === 'written' && !written.length ? `<div class="empty-card"><h2>Nothing written up yet</h2>
+      <button class="btn" data-act="j-view" data-id="${g.id}" data-v="all">Show everything</button></div>` : ''}
     <div class="journal${view === 'all' ? ' compact' : ''}">${[...byDay.entries()].map(([d, cs]) => journalDay(d, cs, g)).join('')}
-      ${view === 'written' && hidden ? `<p class="j-hidden"><button class="link" data-act="j-view" data-id="${g.id}" data-v="all">${ICON.down} ${plural(hidden, 'more log')} without a write-up: show everything</button></p>` : ''}
-      ${S.st.commits_total > S.st.commits.length ? '<p class="muted small">Showing recent entries. Export has the full history.</p>' : ''}</div>`;
+      ${view === 'written' && hidden ? `<p class="j-hidden"><button class="link" data-act="j-view" data-id="${g.id}" data-v="all">${ICON.down} ${hidden} more</button></p>` : ''}</div>`;
 }
 
 // ---------------------------------------------------------------- story: the journal compiled into one write-up
@@ -936,21 +924,18 @@ function renderStory(g) {
   const usable = journalEntries(g).filter(c => c.kind !== 'plan');
   if (!g.story) {
     if (!usable.length) {
-      return `<div class="empty-card story-start"><h2>Your story starts in the journal</h2>
-          <p>Add photos and notes as you work. When there's something there, AI compiles it into one write-up of the whole journey.</p>
+      return `<div class="empty-card story-start"><h2>Nothing in the journal yet</h2>
           <button class="btn primary" data-act="entry" data-goal="${g.id}">${ICON.camera} Add to journal</button></div>`;
     }
-    const what = [entriesWord(usable.length), d.photos ? plural(d.photos, 'photo') : '', `${d.stepsDone} of ${plural(d.ms.length, 'step')} done`].filter(Boolean).join(', ');
+    const what = [entriesWord(usable.length), d.photos ? plural(d.photos, 'photo') : '', `${d.stepsDone} of ${plural(d.ms.length, 'step')} done`].filter(Boolean).join(' · ');
     return `<section class="story-start">
         <span class="ss-icon">${ICON.journal}</span>
         <h2>Compile your journey</h2>
-        <p>AI reads your whole journal (${what}) and writes it up as one formatted document: what you set out to do,
-          how each step went, what broke and how you fixed it, and what you learned. Your photos go where they belong.</p>
+        <p class="ss-what">${what}</p>
         <div class="row">${ai ? `<button class="btn primary big" data-act="story-compile" data-id="${g.id}">${ICON.spark} Compile with Gemini</button>
             <button class="btn ghost big" data-act="story-claude" data-id="${g.id}">${ICON.copy} Use Claude instead</button>`
           : `<button class="btn primary big" data-act="settings">${ICON.spark} Add your Gemini key</button>
             <button class="btn big" data-act="story-claude" data-id="${g.id}">${ICON.copy} Use Claude instead</button>`}</div>
-        ${ai ? '' : '<p class="muted">A free key from aistudio.google.com/apikey lets Ant compile it in one click. With Claude, you copy a prompt over and paste the answer back.</p>'}
       </section>`;
   }
   const { title, body } = storyParts(g);
@@ -986,12 +971,12 @@ function settingsModal() {
       { type: 'heading', label: 'Progress' },
       { name: 'daily_xp', label: 'Daily goal', type: 'select', value: look.daily_xp,
         options: [['10', 'Light: 10 XP a day'], ['20', 'Easy: 20 XP a day'], ['30', 'Steady: 30 XP a day'], ['50', 'Serious: 50 XP a day'], ['80', 'Intense: 80 XP a day']],
-        hint: 'A task is 10 XP, a finished step 25, and documenting something (a note or photo) 15 more.' },
-      { type: 'heading', label: 'AI help from Gemini (free)' },
-      { name: 'key', label: 'Gemini API key', type: 'password',
+      },
+      { type: 'heading', label: 'Gemini' },
+      { name: 'key', label: 'API key', type: 'password',
         placeholder: ai.configured ? `Saved key ending in ${ai.key_hint}` : 'Paste your key here',
-        hint: `Gemini breaks goals into small tasks and writes up journal entries from your notes and photos. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> (sign in, then <b>Create API key</b>). It stays on this computer. Without a key, Ant gives you prompts to paste into Claude instead.`
-          + (ai.source === 'env' ? ' Right now Ant uses the GEMINI_API_KEY variable.' : '') },
+        hint: '<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a>'
+          + (ai.source === 'env' ? ' · using GEMINI_API_KEY' : '') },
       { name: 'model', label: 'Model', type: 'select', value: ai.model, options: ai.models },
       ...(ai.source === 'settings' ? [{ name: 'clear_key', type: 'checkbox', label: 'Remove the saved key', value: false }] : []),
     ],
@@ -1129,15 +1114,14 @@ function goalFields(g = {}) {
     { name: 'kind', label: 'What is it?', type: 'select', options: KIND_OPTS, value: g.kind || 'project', half: true },
     { name: 'hours_per_week', label: 'Hours per week', type: 'number', min: 0, max: 168, step: 0.5, value: g.hours_per_week ?? 5, half: true },
     { name: 'brief', label: isNew ? 'Describe it (optional)' : 'Description', type: 'textarea', rows: 3, value: g.brief,
-      placeholder: 'What you want to do, what you already know, what you have to work with. Ant uses this to plan it.' },
+    },
     ...(isNew ? [{ name: 'plan_now', type: 'checkbox', label: 'Plan the steps next', value: true }] : []),
     { type: 'more', label: 'More options', fields: [
-      { name: 'why', label: 'Why (shown on the story page)', value: g.why, placeholder: 'What you want out of it' },
+      { name: 'why', label: 'Why', value: g.why },
       { name: 'target_date', label: 'Finish by', type: 'date', value: g.target_date || '', half: true },
       { name: 'level', label: 'Where you are now', type: 'select', options: LEVEL_OPTS, value: g.level || '', half: true },
-      { name: 'icon', label: 'Icon', value: g.icon, placeholder: 'One emoji, e.g. 📐', maxlength: 16, half: true, hint: 'Windows key + . opens the emoji picker.' },
-      { name: 'trackers', label: 'Also count', value: trackersText(g), placeholder: 'pages 300, problems', half: true,
-        hint: 'Besides time, separated by commas. A number sets a target.' },
+      { name: 'icon', label: 'Icon', value: g.icon, placeholder: 'One emoji, e.g. 📐', maxlength: 16, half: true },
+      { name: 'trackers', label: 'Also count', value: trackersText(g), placeholder: 'pages 300, problems', half: true },
       { name: 'color', label: 'Colour', type: 'swatches', value: g.color || nextColor, options: PALETTE.map(c => [c, c]), custom: true },
     ] },
   ];
@@ -1174,7 +1158,6 @@ function drawThumbs(root, E) {
   root.querySelector('.ef-thumbs').innerHTML =
     kept.map(p => `<span class="th"><img src="/photos/${esc(p.file)}" alt=""><button type="button" class="th-x" data-act="rm-photo" data-id="${p.id}" aria-label="Remove photo">${ICON.x}</button></span>`).join('')
     + E.fresh.map((p, i) => `<span class="th"><img src="${p.data}" alt=""><button type="button" class="th-x" data-act="rm-photo" data-new="${i}" aria-label="Remove photo">${ICON.x}</button></span>`).join('');
-  root.querySelector('.ef-hint').hidden = kept.length + E.fresh.length > 0;
 }
 
 async function addPhotos(root, E, files) {
@@ -1259,11 +1242,10 @@ function entryModal(o = {}) {
           : `<select name="goal_id" class="ef-goal-sel" aria-label="Goal">${goals.map(([x, d]) => `<option value="${x.id}"${x.id === gid ? ' selected' : ''}>${d ? '↳ ' : ''}${x.icon ? esc(x.icon) + ' ' : ''}${esc(x.title)}</option>`).join('')}</select>`}</div>
       ${kicker ? `<p class="ef-kicker">${kicker}</p>` : ''}
       <label class="field"><span class="lbl">What happened?</span>
-        <textarea name="raw" rows="4" autofocus placeholder="Rough notes are fine: what you did, what broke, what you figured out, what's next.">${esc(c ? c.raw : '')}</textarea></label>
+        <textarea name="raw" rows="4" autofocus>${esc(c ? c.raw : '')}</textarea></label>
       <div class="ef-photos">
         <div class="ef-thumbs"></div>
         <label class="ef-add" tabindex="0" role="button">${ICON.camera}<span>Add photos</span><input type="file" accept="image/*" multiple data-files hidden></label>
-        <span class="muted small ef-hint">Screenshots too. You can also paste or drop images here.</span>
       </div>
       <div class="fields">
         <label class="field half"><span class="lbl">Time spent (minutes)</span><input type="number" name="minutes" min="0" step="5" value="${c ? c.minutes : 30}"></label>
@@ -1277,11 +1259,11 @@ function entryModal(o = {}) {
         <button type="button" class="btn ghost" data-act="entry-self"${hasWrite ? ' hidden' : ''}>${ICON.pen} Write it myself</button>
       </div>
       <div class="ef-paste" hidden>
-        <p class="muted small"><b>Prompt copied.</b> Paste it into Claude${E.keep.size ? '' : ' and attach your photos there too'}, then paste Claude's answer here.</p>
+        <p class="muted small"><b>Prompt copied</b></p>
         <textarea data-paste rows="3" placeholder="Paste Claude's answer here" aria-label="Claude's answer"></textarea>
       </div>
       <section class="ef-write"${hasWrite ? '' : ' hidden'}>
-        <label class="field"><span class="lbl">Title</span><input name="message" value="${esc(c ? c.message : '')}" maxlength="300" placeholder="Leave empty to use the first line of your notes"></label>
+        <label class="field"><span class="lbl">Title</span><input name="message" value="${esc(c ? c.message : '')}" maxlength="300"></label>
         <label class="field"><span class="lbl">Write-up</span><textarea name="body" rows="7">${esc(c ? c.body : '')}</textarea></label>
       </section>
       <p class="form-err" hidden></p>
@@ -1399,7 +1381,7 @@ async function loadStarter(root, P) {
   const r = await api('POST', `/api/goals/${P.gid}/suggest`, { use_ai: false });
   if (!S.modal || S.modal.plan !== P) return;
   P.plans.starter = r.suggestion;
-  root.querySelector('[data-pane=starter]').innerHTML = '<p class="muted">Ant\'s built-in steps for this kind of goal. Untick any you don\'t want.</p>';
+  root.querySelector('[data-pane=starter]').innerHTML = '';
   if (P.mode === 'starter') drawPlan(root, P);
 }
 
@@ -1438,15 +1420,13 @@ function planModal(gid, mode) {
           <textarea name="request" rows="5" placeholder="${esc(DESCRIBE_HINT[g.kind] || DESCRIBE_HINT.project)}">${esc(g.brief || '')}</textarea></label>
         <div class="row">${ai ? `<button type="button" class="btn primary" data-act="plan-ai">${ICON.spark} Break it into tasks</button>` : ''}
           <button type="button" class="btn${ai ? '' : ' primary'}" data-act="plan-claude">${ICON.copy} Copy prompt for Claude</button></div>
-        <p class="muted small">${ai ? 'Gemini writes small tasks you can finish in one sitting. Prefer Claude? Copy the prompt, then paste its answer under <b>Paste a plan</b>.'
-          : 'Paste the prompt into Claude, then paste its answer under <b>Paste a plan</b>. With a free Gemini key in Settings, Ant can do this by itself.'}</p>
       </div>
       <div class="plan-pane" data-pane="paste" hidden>
         <label class="field"><span class="lbl">Your plan</span>
           <textarea name="text" rows="8" placeholder="## First step&#10;- A small task (30m)&#10;- Another task (45m)&#10;## Second step&#10;- …"></textarea></label>
-        <p class="muted small paste-hint">Headings or bold lines become steps; bullets and numbered lines become tasks. Times like (45m) or (2h) are kept.</p>
+        <p class="muted small paste-hint"></p>
       </div>
-      <div class="plan-pane" data-pane="starter" hidden><p class="muted">Loading Ant's built-in steps…</p></div>
+      <div class="plan-pane" data-pane="starter" hidden><p class="muted">Loading…</p></div>
       <div class="plan-preview" aria-live="polite"></div>
       <p class="form-err" hidden></p>
       <div class="modal-actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
@@ -1466,7 +1446,7 @@ function planModal(gid, mode) {
       await api('POST', `/api/goals/${gid}/roadmap`, { milestones: ms, mode: v.mode || 'append', source: s.source });
       S.sel[gid] = null;
       if (!(S.route.view === 'goal' && S.route.id === gid && S.route.tab === 'path')) go(`#/g/${gid}`);
-      toast(`Added ${plural(ms.length, 'step')}. Your first task is on Today.`);
+      toast(`Added ${plural(ms.length, 'step')}`);
     },
   });
   S.modal.plan = P;
@@ -1514,13 +1494,9 @@ function storyModal(g, mode) {
   const claude = mode === 'claude';
   openModal(`<form class="mform" data-form="modal" novalidate>
       <h2>${claude ? 'Compile it with Claude' : 'Edit your story'}</h2>
-      ${claude ? `<ol class="steps-ol">
-          <li><button type="button" class="btn" data-act="story-copy" data-id="${g.id}">${ICON.copy} Copy the prompt</button><span>It holds your whole journal and the photo ids.</span></li>
-          <li>Paste it into Claude. Attach the photos too if you want Claude to see them.</li>
-          <li>Paste Claude's answer here and save.</li></ol>`
-        : '<p class="sub">Markdown: <code># Title</code> on the first line, <code>## Section</code>, <code>- bullet</code>, <code>**bold**</code>. A photo goes on its own line as <code>![caption](photo:ID)</code>.</p>'}
+      ${claude ? `<div class="row"><button type="button" class="btn" data-act="story-copy" data-id="${g.id}">${ICON.copy} Copy the prompt</button></div>` : ''}
       <label class="field"><span class="lbl">${claude ? "Claude's answer" : 'Story'}</span>
-        <textarea name="story" rows="${claude ? 12 : 18}" class="mono-ish" placeholder="${claude ? '# A title\n\nThe opening paragraph…' : ''}">${claude ? '' : esc(g.story || '')}</textarea></label>
+        <textarea name="story" rows="${claude ? 12 : 18}" class="mono-ish" placeholder="${claude ? "Paste Claude's answer" : ''}">${claude ? '' : esc(g.story || '')}</textarea></label>
       <p class="form-err" hidden></p>
       <div class="modal-actions">${!claude && g.story ? `<button type="button" class="btn danger" data-act="story-clear" data-id="${g.id}">Clear it</button>` : ''}
         <span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button><button type="submit" class="btn primary">Save</button></div>
@@ -1594,7 +1570,7 @@ async function downloadStory(g, el) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast('Page saved to your Downloads. Open it in any browser, or send it to someone.');
+    toast('Saved to Downloads');
   } finally { unbusy(el); }
 }
 
@@ -1636,7 +1612,7 @@ function celebrate(prev, st) {
   const goalHit = prev.xp.today < st.xp.goal && st.xp.today >= st.xp.goal;
   if (fin) party(ICON.flag, fin.kind === 'finish' ? 'Goal finished!' : 'Side project finished!', (goalOf(fin.goal_id) || {}).title, gained);
   else if (step) party(ICON.flag, 'Step complete!', (S.I.ms.get(step.milestone_id) || {}).title, gained);
-  else if (goalHit) party(ICON.flame, 'Daily goal reached!', st.streak > 1 ? `${st.streak} days in a row` : 'Come back tomorrow to start a streak', gained);
+  else if (goalHit) party(ICON.flame, 'Daily goal reached!', st.streak > 1 ? `${st.streak} days in a row` : '', gained);
   else if (st.xp.level > prev.xp.level) party(ICON.bolt, `Level ${st.xp.level}!`, `${st.xp.total} XP so far`, gained);
   else xpPop(gained);
 }
@@ -1747,7 +1723,7 @@ const ACT = {
     await copyText(planPrompt(goalOf(P.gid), request));
     saveBrief(P.gid, request);
     planShowMode(root, P, 'paste');
-    root.querySelector('.paste-hint').innerHTML = '<b>Prompt copied.</b> Paste it into Claude, then paste Claude\'s plan in the box above. Headings become steps, bullets become tasks.';
+    root.querySelector('.paste-hint').innerHTML = '<b>Prompt copied</b>';
   },
   'story-compile': async (d, el) => {
     busy(el, 'Reading your journal…');
@@ -1758,7 +1734,7 @@ const ACT = {
   },
   'story-edit': d => storyModal(goalOf(d.id), 'edit'),
   'story-claude': d => storyModal(goalOf(d.id), 'claude'),
-  'story-copy': async d => { await copyText(storyPrompt(goalOf(d.id))); toast('Prompt copied. Paste it into Claude.'); },
+  'story-copy': async d => { await copyText(storyPrompt(goalOf(d.id))); toast('Prompt copied'); },
   'story-clear': d => confirmModal('Clear this story?', 'The compiled write-up is removed. Your journal stays as it is, and you can compile it again any time.',
     'Clear it', () => api('PATCH', `/api/goals/${d.id}`, { story: '' }).then(() => toast('Cleared'))),
   'story-download': (d, el) => downloadStory(goalOf(d.id), el),
@@ -1805,11 +1781,9 @@ const ACT = {
     const p = goalOf(d.id);
     formModal({
       title: 'Start a side project',
-      intro: `Work on something on the side. <b>${esc(p.title)}</b> waits where it is, and you go back to it when you finish this.`,
       fields: [
         { name: 'title', label: 'Side project', placeholder: 'Temperature logger · Practice exam', autofocus: true },
-        { name: 'hours_per_week', label: 'Hours per week', type: 'number', min: 0, max: p.hours_per_week, step: 0.5, value: Math.max(1, Math.round(p.hours_per_week / 2 * 2) / 2), half: true,
-          hint: `Taken from ${esc(p.title)} until you finish.` },
+        { name: 'hours_per_week', label: 'Hours per week', type: 'number', min: 0, max: p.hours_per_week, step: 0.5, value: Math.max(1, Math.round(p.hours_per_week / 2 * 2) / 2), half: true },
         { name: 'target_date', label: 'Finish by (optional)', type: 'date', half: true },
         { name: 'fork_milestone_id', type: 'hidden', value: p.stats.current_milestone_id || '' },
         { name: 'kind', type: 'hidden', value: 'project' },
@@ -1820,7 +1794,7 @@ const ACT = {
         const r = await api('POST', `/api/goals/${p.id}/branch`, { ...cleanGoal(v), fork_milestone_id: v.fork_milestone_id || null });
         closeModal();
         go(`#/g/${r.goal_id}`);
-        toast(`Side project started. ${p.title} waits for you.`);
+        toast('Side project started');
       },
     });
   },
@@ -1830,9 +1804,9 @@ const ACT = {
     const open = (S.I.tasksBy.get(b.id) || []).filter(t => t.status === 'todo').length;
     formModal({
       title: `Finish ${b.title}`,
-      intro: `You go back to <b>${esc(p.title)}</b> and its hours return to it.${open ? ` The ${plural(open, 'open task')} here will be dropped.` : ''}`,
+      intro: open ? `The ${plural(open, 'open task')} here will be dropped.` : '',
       fields: [
-        { name: 'note', label: 'What did you get out of it? (optional)', type: 'textarea', rows: 3, placeholder: 'Learned how I2C works; wrote my first driver' },
+        { name: 'note', label: 'What did you get out of it? (optional)', type: 'textarea', rows: 3 },
         { name: 'merge_milestone_id', type: 'hidden', value: p.stats.current_milestone_id || '' },
       ],
       submit: 'Finish & go back',
@@ -1936,7 +1910,7 @@ function resModal(r) {
       { name: 'kind', label: 'Kind', type: 'select', value: r.kind || 'book', half: true, options: [['book', 'Book'], ['course', 'Course'], ['video', 'Videos'], ['article', 'Article'], ['tool', 'Tool'], ['other', 'Other']] },
       ...(editing ? [] : [{ name: 'status', label: 'Status', type: 'select', value: 'active', half: true, options: [['active', 'Using now'], ['queued', 'Up next'], ['done', 'Already finished']] }]),
       { name: 'unit', label: 'Counted in', value: r.unit || 'chapters', half: true, placeholder: 'chapters, lessons, pages…' },
-      { name: 'total', label: 'How many in total', type: 'number', min: 0, value: r.total || 0, half: true, hint: '0 if you don\'t know.' },
+      { name: 'total', label: 'How many in total', type: 'number', min: 0, value: r.total || 0, half: true },
       { type: 'more', label: 'More', fields: [
         { name: 'author', label: 'Author or provider', value: r.author },
         { name: 'url', label: 'Link', value: r.url, placeholder: 'https://…' },
