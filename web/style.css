@@ -292,15 +292,13 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 /* names, written in the soil */
 .tag-l { cursor: pointer; }
 .tag-c { fill: var(--c); stroke: rgba(255, 240, 215, .85); stroke-width: 1.5; }
-.tag-t { fill: var(--ink); font: 600 17px var(--serif); paint-order: stroke; stroke: var(--halo); stroke-width: 3.2px; stroke-linejoin: round; letter-spacing: .01em; }
-.tag-s { fill: #e6cfa8; font: italic 500 14px var(--serif); }
+.tag-t { fill: var(--ink); font: 600 15px var(--font); paint-order: stroke; stroke: var(--halo); stroke-width: 2.6px; stroke-linejoin: round; }
+.tag-s { fill: #e6cfa8; font: 500 13px var(--font); }
 .tag-l:hover .tag-t { fill: #fff; text-decoration: underline; text-decoration-thickness: 1px; }
 .side-l { cursor: pointer; }
-.side-l text { fill: #f3e2c3; font: italic 600 14px var(--serif); paint-order: stroke; stroke: var(--halo); stroke-width: 3px; stroke-linejoin: round; }
+.side-l text { fill: #f3e2c3; font: 600 13px var(--font); paint-order: stroke; stroke: var(--halo); stroke-width: 2.4px; stroke-linejoin: round; }
 .side-l:hover text { fill: #fff; }
 .faded { opacity: .55; }
-.focus path { stroke: var(--ink); stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.focus text { fill: var(--ink); font: italic 700 14px var(--serif); paint-order: stroke; stroke: var(--halo); stroke-width: 3.2px; stroke-linejoin: round; }
 /* night */
 :root[data-theme=dark] .hill-wrap { background: #2a1d13; border-color: var(--line); }
 :root[data-theme=dark] .hill { --ink: #f1e3ca; --halo: rgba(8, 5, 2, .85); }

@@ -60,6 +60,8 @@ const Hill = (() => {
       return ctx2d.measureText(s).width;
     } catch { return s.length * 7.5; }
   }
+  // the app's own font (style.css --font), for the names in the soil; measured here so labels fit
+  const SANS = '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
   // a wood ant seen from above, facing +x: bent legs and feelers, dark gaster, red waist and head
@@ -149,7 +151,7 @@ const Hill = (() => {
   </defs>`;
 
   /* lines: [{id, title, color, status, progress, ants, chambers: [{id, state, tip}], branches: [line + forkIdx]}]
-     opts: {reduced, minHeight, level, surfaceAnts, shaftAnts, focus (goal id of "next up")} */
+     opts: {reduced, minHeight, level, surfaceAnts, shaftAnts} */
   function colony(lines, width, opts = {}) {
     const W = Math.max(640, Math.round(width));
     const cx = Math.round(W / 2);
@@ -302,7 +304,6 @@ const Hill = (() => {
     const shaftD = smooth(shaft);
     const wallL = [walls(shaftD, false, 'shaft')], hollowL = [], roomL = [], crisp = [];
     const ants = [], tags = [], fx = [];
-    let focusMark = '';
 
     rows.forEach((row, i) => {
       const L = row.L;
@@ -331,10 +332,6 @@ const Hill = (() => {
         if (m.state !== 'todo') { wallL.push(fade(roomWall(x, y0, rx, ry))); roomL.push(fade(roomHollow(x, y0, rx, ry))); }
         const attrs = m.id ? `data-act="open-ms" data-goal="${L.id}" data-id="${m.id}" data-tip="${e(m.tip)}"` : `data-act="open-goal" data-id="${L.id}" data-tip="${e(m.tip)}"`;
         parts.push(room(x, y0, rx, ry, m.state, L.color, attrs, rand, fx, faded));
-        if (m.state === 'current' && opts.focus === L.id) {
-          const fx = x, fy = y0 - ry - 5;
-          focusMark = `<g class="focus"><path d="M${r1(fx)} ${r1(fy - 8)}v7M${r1(fx - 4)} ${r1(fy - 4)}l4 4 4 -4"/><text x="${r1(fx)}" y="${r1(fy - 12)}" text-anchor="middle">next up</text></g>`;
-        }
       });
 
       // side projects: small tunnels off the room where they started
@@ -344,7 +341,7 @@ const Hill = (() => {
         const bms = b.chambers.length ? b.chambers : [{ id: 0, state: 'todo', tip: 'no steps yet' }];
         // the label sits past the last room: leave it room so it never runs off the edge
         const fin = b.status === 'merged' || b.status === 'done';
-        const LF = 'italic 600 14px "Palatino Linotype", Palatino, Georgia, serif';
+        const LF = `600 13px ${SANS}`;
         let label = cut(b.title, 28) + (fin ? ' ✓' : '');
         const room1 = 44, free = W / 2 - Math.abs(f[0] - cx) - room1 - 30;
         const sp2 = clamp((free - textW(label, LF)) / Math.max(1, bms.length), 14, 34);
@@ -380,11 +377,11 @@ const Hill = (() => {
       const sub = L.status === 'done' || L.status === 'merged' ? 'finished' : L.status === 'paused' ? 'paused' : `${Math.round((L.progress || 0) * 100)}%`;
       const ty = row.y - 64;
       // the colour dot leads the name on both sides: on the left, measure the words to find where they start
-      const words = textW(name, '600 17px "Palatino Linotype", Palatino, Georgia, serif') + 9 + textW(sub, 'italic 500 14px "Palatino Linotype", Palatino, Georgia, serif');
+      const words = textW(name, `600 15px ${SANS}`) + 8 + textW(sub, `500 13px ${SANS}`);
       const tx = side > 0 ? cx + 58 : cx - 46 - words;
       tags.push(`<a href="#/g/${L.id}" class="tag-l${faded}" style="--c:${L.color}">`
         + `<circle class="tag-c" cx="${r1(tx - 12)}" cy="${ty - 5}" r="5"/>`
-        + `<text class="tag-t" x="${r1(tx)}" y="${ty}">${e(name)}<tspan class="tag-s" dx="9">${e(sub)}</tspan></text></a>`);
+        + `<text class="tag-t" x="${r1(tx)}" y="${ty}">${e(name)}<tspan class="tag-s" dx="8">${e(sub)}</tspan></text></a>`);
     });
 
     if (!rows.length) crisp.push(`<ellipse class="r-plan" cx="${cx}" cy="${G + 104}" rx="34" ry="22"/>`);
@@ -400,7 +397,7 @@ const Hill = (() => {
       out.push(`<path id="walk" d="${smooth(walk)}" fill="none"/>`);
       ants.push(walkers('walk', walk, opts.surfaceAnts, 3, opts.reduced));
     }
-    out.push(tags.join(''), focusMark, '</svg>');
+    out.push(tags.join(''), '</svg>');
     // what moves sits in a second, see-through layer on top, so the textured picture under it isn't redrawn every frame
     out.push(`<svg class="hill-fx" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${fx.join('')}${ants.join('')}</svg>`);
     return out.join('\n');
