@@ -100,7 +100,8 @@ const Hill = (() => {
     + `<path class="r-floor" d="M${r1(x - rx * 0.8)} ${r1(y + ry * 0.5)}Q${r1(x)} ${r1(y + ry * 1.08)} ${r1(x + rx * 0.8)} ${r1(y + ry * 0.5)}"/>`;
 
   // what's in a room, and the part you click: stores when done, a glow and a digging ant where you are
-  function room(x, y, rx, ry, state, color, attrs, rand) {
+  // moving parts (the glow and the digging ant) go to fx when given, to be drawn on their own layer
+  function room(x, y, rx, ry, state, color, attrs, rand, fx, faded = '') {
     let s = `<g class="room ${state}" ${attrs} style="--c:${color}">`;
     if (state === 'todo') s += `<ellipse class="r-plan" cx="${r1(x)}" cy="${r1(y)}" rx="${r1(rx)}" ry="${r1(ry)}"/>`;
     if (state === 'done') {
@@ -119,10 +120,10 @@ const Hill = (() => {
     } else if (state === 'current') {
       let crumbs = '';
       for (let i = 0; i < 5; i++) crumbs += dot(x + rx * (0.25 + rand() * 0.5), y + ry * (0.45 + rand() * 0.3), 0.8 + rand() * 0.8);
-      s += `<ellipse class="r-glow" cx="${r1(x)}" cy="${r1(y)}" rx="${r1(rx + 6)}" ry="${r1(ry + 5)}" filter="url(#hBlur)"/>`
-        + `<ellipse class="r-ring" cx="${r1(x)}" cy="${r1(y)}" rx="${r1(rx + 5)}" ry="${r1(ry + 4.5)}"/>`
-        + `<path class="r-crumb" d="${crumbs}"/>`
-        + `<g class="ant digger" transform="translate(${r1(x - rx * 0.15)} ${r1(y + ry * 0.2)}) rotate(-12) scale(${r1(clamp(rx / 22, 0.7, 1.15))})"><g class="dig">${ANT}</g></g>`;
+      const moving = `<g class="${faded.trim()}" style="--c:${color}"><ellipse class="r-glow" cx="${r1(x)}" cy="${r1(y)}" rx="${r1(rx + 6)}" ry="${r1(ry + 5)}" filter="url(#hBlur)"/>`
+        + `<g class="ant digger" transform="translate(${r1(x - rx * 0.15)} ${r1(y + ry * 0.2)}) rotate(-12) scale(${r1(clamp(rx / 22, 0.7, 1.15))})"><g class="dig">${ANT}</g></g></g>`;
+      s += `<ellipse class="r-ring" cx="${r1(x)}" cy="${r1(y)}" rx="${r1(rx + 5)}" ry="${r1(ry + 4.5)}"/><path class="r-crumb" d="${crumbs}"/>`;
+      if (fx) fx.push(moving); else s += moving;
     }
     return s + `<ellipse class="r-hit" cx="${r1(x)}" cy="${r1(y)}" rx="${r1(rx + 4)}" ry="${r1(ry + 4)}"/></g>`;
   }
@@ -300,7 +301,7 @@ const Hill = (() => {
     shaft.push([cx, rows.length ? deepest - 18 : G + 64]);
     const shaftD = smooth(shaft);
     const wallL = [walls(shaftD, false, 'shaft')], hollowL = [], roomL = [], crisp = [];
-    const ants = [], tags = [];
+    const ants = [], tags = [], fx = [];
     let focusMark = '';
 
     rows.forEach((row, i) => {
@@ -329,7 +330,7 @@ const Hill = (() => {
         const [x, y0] = pos[j];
         if (m.state !== 'todo') { wallL.push(fade(roomWall(x, y0, rx, ry))); roomL.push(fade(roomHollow(x, y0, rx, ry))); }
         const attrs = m.id ? `data-act="open-ms" data-goal="${L.id}" data-id="${m.id}" data-tip="${e(m.tip)}"` : `data-act="open-goal" data-id="${L.id}" data-tip="${e(m.tip)}"`;
-        parts.push(room(x, y0, rx, ry, m.state, L.color, attrs, rand));
+        parts.push(room(x, y0, rx, ry, m.state, L.color, attrs, rand, fx, faded));
         if (m.state === 'current' && opts.focus === L.id) {
           const fx = x, fy = y0 - ry - 5;
           focusMark = `<g class="focus"><path d="M${r1(fx)} ${r1(fy - 8)}v7M${r1(fx - 4)} ${r1(fy - 4)}l4 4 4 -4"/><text x="${r1(fx)}" y="${r1(fy - 12)}" text-anchor="middle">next up</text></g>`;
@@ -399,7 +400,9 @@ const Hill = (() => {
       out.push(`<path id="walk" d="${smooth(walk)}" fill="none"/>`);
       ants.push(walkers('walk', walk, opts.surfaceAnts, 3, opts.reduced));
     }
-    out.push(ants.join(''), tags.join(''), focusMark, '</svg>');
+    out.push(tags.join(''), focusMark, '</svg>');
+    // what moves sits in a second, see-through layer on top, so the textured picture under it isn't redrawn every frame
+    out.push(`<svg class="hill-fx" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${fx.join('')}${ants.join('')}</svg>`);
     return out.join('\n');
   }
 

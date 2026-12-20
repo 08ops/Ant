@@ -206,7 +206,6 @@ const ICON = {
   cap: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 3L1.2 6.2 8 9.4l6.8-3.2zM4 7.6v3.2c1.2 1.3 2.5 1.9 4 1.9s2.8-.6 4-1.9V7.6M14.8 6.2v4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
 };
 
-const KIND_LABEL = { field: 'Field', course: 'Course', project: 'Project', habit: 'Practice' };
 const PACE = {
   on_track: ['good', '✓'], ready: ['good', '✓'], done: ['good', '✓'],
   tight: ['warn', '!'], no_time: ['warn', '!'],
@@ -1826,7 +1825,6 @@ const ACT = {
   'select-ms': d => { S.sel[d.goal] = +d.id; render(); },
   'open-goal': d => go(`#/g/${d.id}`),
   'open-ms': d => { S.sel[d.goal] = +d.id; go(`#/g/${d.goal}`); },
-  'open-branch': d => go(`#/g/${d.id}`),
   settings: () => settingsModal(),
   'add-ms': d => formModal({
     title: 'Add a step',

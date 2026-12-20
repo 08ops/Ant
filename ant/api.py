@@ -4,7 +4,7 @@ import json
 import os
 import re
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from . import ai, planner, plantext
 from .db import now_iso

@@ -14,9 +14,9 @@ A personal tracker for what you're learning and building, made for documenting t
    as you go, or download it as a single HTML file (photos included) to share.
 
 **Colony** is the home page: your goals drawn as an anthill. Each goal is a tunnel and each step a
-room: finished rooms hold stores, the room you're on glows, and the dashed ones are still to dig.
+room: finished rooms hold stores, the room you're on glows, and the faint outlines are still to dig.
 Ants walk where you worked this week, and the mound grows as you level up. Click a room to open
-that step.
+that step, or a goal's name to open the goal.
 
 **Adding a task:** type it in the *Add a task for today* box at the top of Colony or Today and pick
 the goal. It goes into the step you're on and onto today's list. Inside a goal, each step also has
@@ -70,4 +70,5 @@ the free quota runs out.
 - `main.py`: server and desktop window
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
   reading pasted plans (`plantext.py`), Gemini (`ai.py`), sample data (`sample.py`)
-- `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), styles
+- `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the first-run guide (`tour.js`),
+  styles (`style.css`)
