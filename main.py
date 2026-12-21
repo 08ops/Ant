@@ -37,6 +37,7 @@ if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stdout or _log
     sys.stderr = sys.stderr or _log
 
+from ant import buddy  # noqa: E402
 from ant.api import ApiError, dispatch  # noqa: E402
 from ant.db import DB  # noqa: E402
 
@@ -212,10 +213,15 @@ def main():
     p.add_argument("--browser", action="store_true", help="open in a normal browser tab")
     p.add_argument("--no-window", "--no-browser", dest="no_window", action="store_true", help="only run the server")
     p.add_argument("--shortcut", action="store_true", help="create a Desktop shortcut and exit")
+    p.add_argument("--buddy", action="store_true", help="run the ant on your desktop that reminds you (Windows)")
+    p.add_argument("--demo", action="store_true", help="with --buddy: walk on and say hello right away")
     args = p.parse_args()
 
     if args.shortcut:
         return install_shortcut()
+    if args.buddy:
+        from ant import desk
+        return desk.main(args.db, args.demo)
 
     # Ant already running (e.g. the icon was double-clicked twice): just show another window.
     if already_running(args.port):
@@ -245,6 +251,12 @@ def main():
 
     url = f"http://localhost:{server.server_address[1]}/"
     print(f"\n  Ant is running at {url}")
+    if not args.no_window:
+        # the real app (not a test server): keep the desktop ant and its Startup shortcut in step with Settings
+        buddy.DESKTOP_OK = True
+        desk_on = (Handler.db.val("SELECT value FROM settings WHERE key='look_desk'") or "on") == "on"
+        custom_db = None if os.path.abspath(args.db) == os.path.abspath(os.path.join(DATA, "ant.db")) else args.db
+        threading.Thread(target=buddy.sync, args=(desk_on, custom_db), daemon=True).start()
     print(f"  Data: {os.path.abspath(args.db)}")
 
     if args.no_window or args.browser:

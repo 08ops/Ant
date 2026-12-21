@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, planner, plantext
+from . import ai, buddy, planner, plantext
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -24,6 +24,13 @@ LOOK = {
     "size": ("100", ("90", "100", "110", "125")),
     "daily_xp": ("30", ("10", "20", "30", "50", "80")),     # points a day that count as "goal met"
     "tour": ("", ("", "done")),                             # the first-run guide, once finished or skipped
+    # the ant who reminds you: in the app, on the desktop (starts with Windows), and when
+    "buddy": ("on", ("on", "off")),
+    "desk": ("on", ("on", "off")),
+    "r_morning": ("09:00", ("off", "07:00", "08:00", "09:00", "10:00", "11:00")),
+    "r_afternoon": ("15:00", ("off", "13:00", "14:00", "15:00", "16:00", "17:00")),
+    "r_evening": ("20:00", ("off", "18:00", "19:00", "20:00", "21:00", "22:00")),
+    "r_journal": ("on", ("on", "off")),
 }
 AUTO_KINDS = ("create", "branch", "merge", "milestone", "finish", "plan")
 PHOTO_TYPES = {"image/jpeg": ("jpg", (b"\xff\xd8\xff",)), "image/png": ("png", (b"\x89PNG\r\n\x1a\n",)),
@@ -754,7 +761,42 @@ def save_look(db, body):
                 raise ApiError(f"{k} must be one of: {', '.join(options)}")
             db.run("INSERT INTO settings (key, value) VALUES (?, ?) "
                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("look_" + k, v))
+    if "desk" in body:
+        buddy.sync(str(body["desk"]) == "on", db.path)
     return {}
+
+
+# the ant who reminds you ----------------------------------------------------------
+
+@route("GET", r"/api/buddy")
+def get_buddy(db, body):
+    """What the ant in the page should say now (a reminder that's due), and anything the desktop ant handed over."""
+    st = build_state(db)
+    now = datetime.now()
+    msg, skip = (None, []) if buddy.snoozed(db, now) else buddy.due(st, buddy.seen_today(db, st["today"]), now)
+    if skip:
+        buddy.mark_seen(db, st["today"], *skip)
+    return {"say": msg, "do": buddy.take_from_window(db, now), "state": None}
+
+
+@route("POST", r"/api/buddy/seen")
+def post_buddy_seen(db, body):
+    """A reminder was shown. 'later' brings reminders back in a while instead of dropping this one."""
+    now = datetime.now()
+    if body.get("later"):
+        buddy.snooze(db, now, 45)
+    else:
+        buddy.mark_seen(db, date.today().isoformat(), _choice(body, "kind", buddy.KINDS, "morning"))
+    return {"state": None}
+
+
+@route("POST", r"/api/buddy/poke")
+def post_buddy_poke(db, body):
+    """Settings' 'Try it': the desktop ant walks on and says hello."""
+    db.run("INSERT INTO settings (key, value) VALUES ('buddy_poke', ?) "
+           "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (now_iso(),))
+    buddy.sync(_setting(db, "look_desk", "on") == "on", db.path)
+    return {"state": None}
 
 
 @route("POST", r"/api/settings/ai")

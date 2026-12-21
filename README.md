@@ -33,6 +33,7 @@ Night (dark) themes, accent colours, text size and your daily XP goal.
 python main.py              # opens Ant in its own window; closing the window stops it
 python main.py --shortcut   # puts an Ant icon on your Desktop
 python main.py --browser    # use a normal browser tab instead
+python main.py --buddy      # just the desktop ant (it starts by itself when you log in)
 ```
 
 Needs only Python 3.9+ (standard library). The app window uses Microsoft Edge or Chrome in app mode.
@@ -41,6 +42,24 @@ sidebar downloads your data as JSON; the photo files stay in `data/photos/`.
 
 The first time Ant opens, a short guide shows you around: a trail of ants points at each thing to
 click. **Guide** at the bottom of the sidebar plays it again.
+
+## The ant who reminds you
+
+An ant walks in from the side of the screen when there's something to say, then walks off again:
+
+- **Morning plan**: what's on today and which task to start with.
+- **Afternoon nudge**: if nothing is done by mid-afternoon.
+- **Evening streak**: if today's XP goal isn't met yet.
+- **Journal prompt**: after you finish a task, to add a photo or a note.
+
+It does this inside Ant, and on your Windows desktop too, even when Ant is closed: the desktop ant
+starts when you log in (a shortcut in your Startup folder) and walks in above the taskbar. Click its
+button to open Ant, **Later** to hear it again in 45 minutes, or right-click it for more. It stays
+away while a full-screen app or a presentation is running, and when Ant is the window in front, the
+ant inside Ant does the talking. Each reminder comes once a day.
+
+Change the times, or turn either ant off, under **Settings → Reminders**. *Try it* there makes both
+ants say hello. You can also run the desktop ant yourself with `python main.py --buddy`.
 
 Keys: `J` add to journal · `N` new goal · `T` today · `H` colony · `Esc` close.
 
@@ -70,5 +89,7 @@ the free quota runs out.
 - `main.py`: server and desktop window
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
   reading pasted plans (`plantext.py`), Gemini (`ai.py`), sample data (`sample.py`)
+- `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the first-run guide (`tour.js`),
-  styles (`style.css`)
+  the reminder ant (`buddy.js`), styles (`style.css`). `web/buddy/` holds the desktop ant's frames,
+  rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing)

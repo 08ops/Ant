@@ -709,6 +709,28 @@ a.chip .i { color: var(--c); }
   color: #fbf3e4; padding: 11px 18px 11px 12px; border-radius: 12px; opacity: 0; pointer-events: none; font-size: 15px;
   transition: opacity .18s, transform .18s; z-index: 90; box-shadow: 0 14px 36px rgba(30, 18, 6, .45); max-width: 80vw; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* the ant who reminds you: walks in from the right edge, talks in a bubble, walks off */
+#buddy { position: fixed; right: 20px; bottom: 12px; z-index: 80; pointer-events: none; display: none; }
+#buddy.in { display: block; }
+#buddy .bd-body { pointer-events: auto; display: block; width: 108px; height: 90px; padding: 0; border: 0; background: none; cursor: pointer;
+  transform: translateX(150px); transition: transform 1.15s linear; }
+#buddy.on .bd-body { transform: none; }
+#buddy.out .bd-body { transform: translateX(150px); transition-duration: 1.1s; }
+#buddy .bd-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bd-bubble { pointer-events: auto; position: absolute; right: 58px; bottom: 84px; width: max-content; max-width: 300px; visibility: hidden; opacity: 0;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line-2); border-radius: 14px; padding: 14px 38px 14px 16px;
+  box-shadow: var(--shadow-lg), 0 14px 34px rgba(40, 24, 8, .22); transform: translateY(8px) scale(.96); transform-origin: 85% 100%;
+  transition: opacity .2s, transform .2s, visibility 0s .2s; }
+#buddy.talking .bd-bubble { visibility: visible; opacity: 1; transform: none; transition: opacity .2s, transform .2s; }
+.bd-bubble::after { content: ""; position: absolute; right: 26px; bottom: -7px; width: 12px; height: 12px; background: var(--surface);
+  border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); transform: rotate(45deg); }
+.bd-bubble p { margin: 0; font-size: 15px; line-height: 1.45; }
+.bd-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.bd-acts:not(:empty) { margin-top: 12px; }
+.bd-x { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--text-3);
+  font: 18px/1 var(--font); cursor: pointer; }
+.bd-x:hover { background: var(--surface-2); color: var(--text); }
 .toast-i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--good); color: #fff; }
 .toast-i .i { width: 13px; height: 13px; }
 #toast.error { background: #4a1a16; color: #ffd9d2; }
@@ -847,6 +869,7 @@ a.chip .i { color: var(--c); }
   .r-glow, .dig, .menu-wrap.open .menu, .modal, #main.enter .page, .task.pop .check, .stop.now .stop-dot::after,
   #party.on .party-card, #party.on .confetti i { animation: none; }
   .tr-path, #tour.go .tour-ring, .tour-card.in, .tour-card.nudge { animation: none; }
+  #buddy .bd-body { transition: none; }
   .tour-card { transition: none; }
   #xp-pop.on { animation: xp-fade 1.4s forwards; }
 }

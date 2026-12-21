@@ -108,7 +108,7 @@ def now_iso():
 
 
 class DB:
-    def __init__(self, path):
+    def __init__(self, path, sweep=True):
         folder = os.path.dirname(os.path.abspath(path))
         os.makedirs(folder, exist_ok=True)
         self.path = path
@@ -120,7 +120,8 @@ class DB:
         self._add_columns()
         self.conn.commit()
         self.lock = threading.RLock()
-        self.sweep_photos()
+        if sweep:   # the desktop ant opens the same file alongside the app: only the app tidies photos
+            self.sweep_photos()
 
     # columns added after the first release: added in place so existing databases keep their data
     NEW_COLUMNS = (

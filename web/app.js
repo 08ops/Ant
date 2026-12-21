@@ -134,6 +134,7 @@ function setState(st, changed) {
   render();
   if (changed && prev) celebrate(prev, st);
   if (!prev && st.look.tour !== 'done') setTimeout(() => Tour.start(), 700);   // first time in: show the guide
+  if (!prev) setTimeout(buddyCheck, 900);
 }
 
 const goalOf = id => S.I.goal.get(+id);
@@ -971,6 +972,15 @@ function settingsModal() {
       { name: 'daily_xp', label: 'Daily goal', type: 'select', value: look.daily_xp,
         options: [['10', 'Light: 10 XP a day'], ['20', 'Easy: 20 XP a day'], ['30', 'Steady: 30 XP a day'], ['50', 'Serious: 50 XP a day'], ['80', 'Intense: 80 XP a day']],
       },
+      { type: 'heading', label: 'Reminders' },
+      { name: 'buddy', label: 'Ant in the app', type: 'select', value: look.buddy, options: [['on', 'On'], ['off', 'Off']], half: true },
+      { name: 'desk', label: 'Ant on the desktop', type: 'select', value: look.desk, half: true,
+        options: [['on', 'On, starts with Windows'], ['off', 'Off']],
+        hint: '<button type="button" class="link" data-act="buddy-try">Try it</button>' },
+      { name: 'r_morning', label: 'Morning plan', type: 'select', value: look.r_morning, options: hours(7, 11), half: true },
+      { name: 'r_afternoon', label: 'Afternoon nudge', type: 'select', value: look.r_afternoon, options: hours(13, 17), half: true },
+      { name: 'r_evening', label: 'Evening streak', type: 'select', value: look.r_evening, options: hours(18, 22), half: true },
+      { name: 'r_journal', label: 'Journal prompt', type: 'select', value: look.r_journal, options: [['on', 'After each task'], ['off', 'Off']], half: true },
       { type: 'heading', label: 'Gemini' },
       { name: 'key', label: 'API key', type: 'password',
         placeholder: ai.configured ? `Saved key ending in ${ai.key_hint}` : 'Paste your key here',
@@ -987,12 +997,55 @@ function settingsModal() {
     }),
     onClose: () => applyLook(before),
     onSubmit: async v => {
-      await api('POST', '/api/settings/look', { theme: v.theme, accent: v.accent, size: v.size, daily_xp: v.daily_xp });
+      await api('POST', '/api/settings/look', {
+        theme: v.theme, accent: v.accent, size: v.size, daily_xp: v.daily_xp,
+        buddy: v.buddy, desk: v.desk, r_morning: v.r_morning, r_afternoon: v.r_afternoon, r_evening: v.r_evening, r_journal: v.r_journal,
+      });
       await api('POST', '/api/settings/ai', { key: v.key || '', model: v.model, clear_key: !!v.clear_key });
       toast('Saved');
     },
   });
 }
+
+// times for a reminder: Off, or on the hour
+const hours = (a, b) => [['off', 'Off'], ...Array.from({ length: b - a + 1 }, (_, i) => {
+  const h = a + i;
+  return [`${String(h).padStart(2, '0')}:00`, `${h > 12 ? h - 12 : h}:00 ${h >= 12 ? 'pm' : 'am'}`];
+})];
+
+// ---------------------------------------------------------------- the ant who reminds you
+
+const buddyJournal = () => S.st.look.buddy === 'on' && S.st.look.r_journal === 'on';
+
+// something the ant (or the desktop ant) asks the page to do
+function buddyDo(what) {
+  const [k, id] = String(what || '').split(':');
+  if (k === 'today') go('#/today');
+  else if (k === 'entry') ACT.entry({});
+  else if (k === 'doc-task') { const c = S.I.taskEntry.get(+id); if (c) entryModal({ commitId: c.id }); else ACT.entry({}); }
+}
+
+// a reminder that's due (or an action handed over by the desktop ant), checked on open, on focus and every minute
+let buddyBusy = false;
+async function buddyCheck() {
+  if (!S.st || buddyBusy || Tour.on) return;
+  buddyBusy = true;
+  try {
+    const r = await api('GET', '/api/buddy');
+    if (r.do) buddyDo(r.do);
+    const m = r.say;
+    if (m && S.st.look.buddy === 'on' && document.hasFocus() && !S.modal && !Buddy.on) {
+      Buddy.say({
+        text: m.text, later: true,
+        actions: [{ label: m.label, run: () => buddyDo(m.do) }],
+        // remember it was said (here and for the desktop ant), or bring it back in a while
+        onClose: how => { if (how !== 'replaced') api('POST', '/api/buddy/seen', { kind: m.kind, later: how === 'later' }).catch(() => {}); },
+      });
+    }
+  } catch { /* the server may be restarting: next time */ } finally { buddyBusy = false; }
+}
+window.addEventListener('focus', () => buddyCheck());
+setInterval(() => { if (document.hasFocus()) buddyCheck(); }, 60000);
 
 // ------------------------------------------------------------------ modals
 
@@ -1609,6 +1662,15 @@ function celebrate(prev, st) {
   const fin = fresh.find(c => c.kind === 'finish' || (c.kind === 'merge' && goalOf(c.goal_id) && goalOf(c.goal_id).parent_id));
   const step = fresh.find(c => c.kind === 'milestone');
   const goalHit = prev.xp.today < st.xp.goal && st.xp.today >= st.xp.goal;
+  const big = fin || step || goalHit || st.xp.level > prev.xp.level;
+  const doneTask = fresh.find(c => c.kind === 'task' && !c.doc && c.task_id);
+  // the ant asks about the journal, unless Today's own "How did it go?" card is already asking
+  if (doneTask && buddyJournal() && !(S.route.view === 'today' && S.justDone === doneTask.task_id)) {
+    setTimeout(() => Buddy.say({
+      text: `Done: “${doneTask.message}”. Add a photo or a note about it?`, stay: 25000,
+      actions: [{ label: 'Add to journal', run: () => ACT['doc-task']({ id: doneTask.task_id }) }],
+    }), big ? 2900 : 700);
+  }
   if (fin) party(ICON.flag, fin.kind === 'finish' ? 'Goal finished!' : 'Side project finished!', (goalOf(fin.goal_id) || {}).title, gained);
   else if (step) party(ICON.flag, 'Step complete!', (S.I.ms.get(step.milestone_id) || {}).title, gained);
   else if (goalHit) party(ICON.flame, 'Daily goal reached!', st.streak > 1 ? `${st.streak} days in a row` : '', gained);
@@ -1741,13 +1803,17 @@ const ACT = {
     const t = S.I.task.get(+d.id);
     S.justDone = +d.id;
     try { await api('PATCH', `/api/tasks/${d.id}`, { status: 'done' }); } catch (ex) { S.justDone = null; render(); throw ex; }
-    if (S.route.view !== 'today' && t) toast(`Done: ${t.title}`, null, { label: 'Document it', act: 'doc-task', id: t.id });
+    if (S.route.view !== 'today' && t && !buddyJournal()) toast(`Done: ${t.title}`, null, { label: 'Document it', act: 'doc-task', id: t.id });
   },
   'task-tomorrow': d => api('PATCH', `/api/tasks/${d.id}`, { planned_for: addDays(S.st.today, 1) }).then(() => toast('Moved to tomorrow')),
   'task-today': d => api('PATCH', `/api/tasks/${d.id}`, { planned_for: S.st.today }).then(() => toast('Added to today')),
   'next-skip': d => { S.skip.add(+d.id); render(); },
   'j-view': d => { S.jview[d.id] = d.v; render(); },
   tour: () => Tour.start(),
+  'buddy-try': () => {
+    Buddy.say({ text: 'Hi! I’ll walk in here when there’s something to remind you about.', stay: 9000 });
+    if (S.st.look.desk === 'on') api('POST', '/api/buddy/poke').catch(() => {});
+  },
   'tour-next': () => Tour.next(),
   'tour-back': () => Tour.back(),
   'tour-skip': () => Tour.stop(false),
@@ -1859,7 +1925,7 @@ const ACT = {
     await api('PATCH', `/api/tasks/${t.id}`, { status: wasDone ? 'todo' : 'done' });
     if (wasDone) return;
     if (!REDUCED) document.querySelectorAll(`.task [data-act="toggle-task"][data-id="${t.id}"]`).forEach(b => b.closest('.task').classList.add('pop'));
-    toast(`Done: ${t.title}`, null, { label: 'Document it', act: 'doc-task', id: t.id });
+    if (!buddyJournal()) toast(`Done: ${t.title}`, null, { label: 'Document it', act: 'doc-task', id: t.id });   // else the ant asks
   },
   'task-move': d => api('POST', `/api/tasks/${d.id}/move`, { dir: +d.dir }),
   'edit-task': d => {
