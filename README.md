@@ -92,9 +92,23 @@ characters, and it is left out of **Export**. You can also set `GEMINI_API_KEY` 
 in Settings wins. Ant uses `gemini-4-hydrogen` and switches to `gemini-3.5-flash-lite` on its own when
 the free quota runs out.
 
+## Plan a goal by telling Claude
+
+`skills/ant-plan` is a skill for Claude Code. Tell Claude what you want in a few words, like "I want to
+learn guitar" or `/ant-plan 10k by April`. It asks up to four quick questions: where you're starting,
+hours a week, any deadline, and what "done" looks like. Then it writes the steps and bite-sized tasks,
+sized to your time, and sends them to Ant. Ant opens on the new goal, the ant announces it with the
+first task, and the daily list and reminders take it from there. It can also add steps to a goal you
+already have, or re-plan the steps you haven't started.
+
+To use it in any folder, copy `skills/ant-plan` into `~/.claude/skills/`. It talks to Ant at
+`http://localhost:4268` (set `ANT_PORT` to change that), and if Ant isn't running it starts it from the
+Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
+
 ## Layout
 
 - `main.py`: server and desktop window
+- `skills/ant-plan/`: the Claude Code skill that plans a goal into Ant (`scripts/ant.py` talks to Ant)
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
   reading pasted plans (`plantext.py`), Gemini (`ai.py`), sample data (`sample.py`)
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant
