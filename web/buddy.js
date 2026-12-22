@@ -64,22 +64,22 @@ const Buddy = (() => {
     const body = `<g transform="translate(0 ${bob})">`
       + antenna([81, 41], [82.5, 27], -128 + wig * 0.7, 13, 'bd-antf')
       + far
-      + `<ellipse cx="32" cy="66" rx="19.5" ry="14.6" transform="rotate(-20 32 66)" fill="url(#bdGaster)"/>`
+      + `<ellipse class="bd-part" cx="32" cy="66" rx="19.5" ry="14.6" transform="rotate(-20 32 66)" fill="url(#bdGaster)"/>`
       + `<path class="bd-band" d="M22.6 56.4q-4.6 9.4 1.6 19.4M31.4 52.6q-4.8 11 1.4 22.6M40.2 51.6q-3.6 10.6 1.2 19.8"/>`
       + `<ellipse class="bd-shine" cx="26" cy="58" rx="6.4" ry="3" transform="rotate(-22 26 58)"/>`
       + `<ellipse cx="49.6" cy="70" rx="3.8" ry="4.4" fill="#6c2a10"/>`
-      + `<ellipse cx="60" cy="66" rx="11.8" ry="8" transform="rotate(-14 60 66)" fill="url(#bdThorax)"/>`
+      + `<ellipse class="bd-part" cx="60" cy="66" rx="11.8" ry="8" transform="rotate(-14 60 66)" fill="url(#bdThorax)"/>`
       + `<ellipse class="bd-shine" cx="57" cy="61.6" rx="5" ry="2" transform="rotate(-14 57 61.6)"/>`
       + `<ellipse cx="71" cy="60.6" rx="4.2" ry="3.6" fill="#8a3414"/>`
       + `<g transform="rotate(${f(p.tilt || 0)} 74 60)">`
-      + `<ellipse cx="84" cy="52" rx="15.6" ry="14" transform="rotate(-6 84 52)" fill="url(#bdHead)"/>`
+      + `<ellipse class="bd-part" cx="84" cy="52" rx="15.6" ry="14" transform="rotate(-6 84 52)" fill="url(#bdHead)"/>`
       + `<ellipse class="bd-shine" cx="79" cy="44.2" rx="6.2" ry="3.2" transform="rotate(-22 79 44.2)"/>`
       + eye + mouth
       + antenna([86, 40], [91.5, 26], -24 + wig, 14, 'bd-ant')
       + `</g>`
       + near
       + `</g>`;
-    const inner = `<ellipse cx="60" cy="${GROUND + 1}" rx="40" ry="4.2" fill="url(#bdShadow)"/>${body}`;
+    const inner = `<ellipse class="bd-shadow" cx="60" cy="${GROUND + 1}" rx="40" ry="4.2" fill="url(#bdShadow)"/>${body}`;
     return `<svg class="bd-svg" viewBox="0 0 120 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${DEFS}`
       + `<style>.bd-leg,.bd-legf,.bd-ant,.bd-antf{fill:none;stroke-linecap:round;stroke-linejoin:round}`
       + `.bd-leg{stroke:#4a1b0a;stroke-width:2.5}.bd-legf{stroke:#6e2e14;stroke-width:2.1}`
