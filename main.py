@@ -163,11 +163,62 @@ def open_window(url):
         webbrowser.open(url)
         return None
     profile = os.path.join(DATA, "window")   # own profile: the window is its own process and remembers its size
+    tune_window_profile(profile, url)
     flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no stray console
     return subprocess.Popen(
         [exe, f"--app={url}", f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-         "--window-size=1440,920", "--disable-features=Translate"],
+         "--window-size=1440,920", "--disable-features=Translate",
+         "--overscroll-history-navigation=0"],   # a two-finger swipe on the touchpad doesn't go "back" like a browser
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+
+
+def tune_window_profile(profile, url):
+    """Ant's window has a profile of its own (only Ant uses it). Turn off Edge's pop-ups there, the mini menu
+    on selected text and the search button over photos, and let Ant's own Paste read the clipboard without
+    Edge asking. Edge reads these when the window starts; if one is open already, they apply next time."""
+    path = os.path.join(profile, "Default", "Preferences")
+    try:
+        with open(path, encoding="utf-8") as f:
+            prefs = json.load(f)
+    except FileNotFoundError:
+        prefs = {}
+    except (OSError, ValueError):
+        return
+    if not isinstance(prefs, dict):
+        return
+    changed = False
+
+    def put(keys, value):
+        nonlocal changed
+        node = prefs
+        for k in keys[:-1]:
+            if not isinstance(node.get(k), dict):
+                node[k] = {}
+            node = node[k]
+        if node.get(keys[-1]) != value:
+            node[keys[-1]] = value
+            changed = True
+
+    put(("edge_quick_search", "show_mini_menu"), False)
+    put(("smart_explore", "on_image_hover"), False)
+    origin = "{0.scheme}://{0.netloc}".format(urlparse(url))
+    clip = ("profile", "content_settings", "exceptions", "clipboard", origin + ",*")
+    node = prefs
+    for k in clip:
+        node = node.get(k) if isinstance(node, dict) else None
+    if not (isinstance(node, dict) and node.get("setting") == 1):
+        since_1601 = int((time.time() + 11644473600) * 1_000_000)   # how Chromium stamps its settings
+        put(clip, {"last_modified": str(since_1601), "setting": 1})
+    if not changed:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".ant-tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(prefs, f, separators=(",", ":"))
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def already_running(port):

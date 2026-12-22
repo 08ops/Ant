@@ -61,7 +61,15 @@ ant inside Ant does the talking. Each reminder comes once a day.
 Change the times, or turn either ant off, under **Settings → Reminders**. *Try it* there makes both
 ants say hello. You can also run the desktop ant yourself with `python main.py --buddy`.
 
-Keys: `J` add to journal · `N` new goal · `T` today · `H` colony · `Esc` close.
+Keys: `J` add to journal · `N` new goal · `T` today · `H` colony · `Esc` close · `Ctrl +` / `Ctrl −`
+text size (so does Ctrl + mouse wheel).
+
+**Right-click** anything for what you can do with it: a task (done, today or tomorrow, document it,
+edit, delete), a goal, a step, a journal entry, a resource, a photo, or the empty background (add a
+task, add to journal, new goal, go somewhere). Ant runs in a browser engine but tries not to feel
+like a web page: links don't show addresses, browser shortcuts like `Ctrl+P` do nothing, a
+touchpad swipe doesn't go "back", and Edge's pop-ups (the mini menu on selected text, the search
+button on photos) are off in Ant's window. They stay on in your normal browser.
 
 ## AI: Claude or Gemini
 
