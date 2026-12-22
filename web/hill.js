@@ -365,7 +365,7 @@ const Hill = (() => {
           parts.push(room(bpos[j][0], bpos[j][1], 10, 7.5, st, b.color, `data-act="open-goal" data-id="${b.id}" data-tip="${e(`${b.title}: ${m.tip}`)}"`, rand));
         });
         const lx = bpos[bpos.length - 1][0] + side * 20;
-        parts.push(`<a href="#/g/${b.id}" class="side-l"><text x="${r1(lx)}" y="${r1(by + 5)}" text-anchor="${side > 0 ? 'start' : 'end'}">${e(label)}</text></a></g>`);
+        parts.push(`<a role="link" tabindex="0" data-href="#/g/${b.id}" class="side-l"><text x="${r1(lx)}" y="${r1(by + 5)}" text-anchor="${side > 0 ? 'start' : 'end'}">${e(label)}</text></a></g>`);
         if (b.ants && !bfaded) ants.push(walkers(`tun${b.id}`, bdug, Math.min(2, b.ants), b.id * 7, opts.reduced));
       });
       parts.push('</g>');
@@ -379,7 +379,7 @@ const Hill = (() => {
       // the colour dot leads the name on both sides: on the left, measure the words to find where they start
       const words = textW(name, `600 15px ${SANS}`) + 8 + textW(sub, `500 13px ${SANS}`);
       const tx = side > 0 ? cx + 58 : cx - 46 - words;
-      tags.push(`<a href="#/g/${L.id}" class="tag-l${faded}" style="--c:${L.color}">`
+      tags.push(`<a role="link" tabindex="0" data-href="#/g/${L.id}" class="tag-l${faded}" style="--c:${L.color}">`
         + `<circle class="tag-c" cx="${r1(tx - 12)}" cy="${ty - 5}" r="5"/>`
         + `<text class="tag-t" x="${r1(tx)}" y="${ty}">${e(name)}<tspan class="tag-s" dx="8">${e(sub)}</tspan></text></a>`);
     });

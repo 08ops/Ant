@@ -62,7 +62,7 @@ function md(text, o = {}) {
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*\w])\*(?![\s*])([^*]+?)\*(?!\w)/g, '$1<i>$2</i>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a data-url="$2" role="link" tabindex="0">$1</a>');
   const out = [];
   let para = [], list = null, quote = [];
   const endPara = () => { if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; };
@@ -289,10 +289,10 @@ function renderSide() {
   const roots = kidsOf(0);
   const active = roots.filter(g => g.status === 'active');
   const group = (label, list) => list.length ? `<div class="side-head">${label}</div>${list.map(g => treeItem(g, 0)).join('')}` : '';
-  const nav = (hash, icon, label, on, extra = '') => `<a class="nav-item${on ? ' on' : ''}" href="${hash}">${icon}<span>${label}</span>${extra}</a>`;
+  const nav = (hash, icon, label, on, extra = '') => `<a class="nav-item${on ? ' on' : ''}" role="link" tabindex="0" data-href="${hash}">${icon}<span>${label}</span>${extra}</a>`;
   return `
-    <a class="brand" href="#/hill"><img class="brand-logo" src="favicon.svg" alt="" width="28" height="28"><span>ant</span></a>
-    <a class="xp-mini" href="#/today" data-tip="Daily goal">
+    <a class="brand" role="link" tabindex="0" data-href="#/hill"><img class="brand-logo" src="favicon.svg" alt="" width="28" height="28"><span>ant</span></a>
+    <a class="xp-mini" role="link" tabindex="0" data-href="#/today" data-tip="Daily goal">
       ${ring(xp.today / xp.goal, '', ' sm')}<span><b>${xp.today}</b> / ${xp.goal} XP</span>
       <span class="streak${S.st.streak ? '' : ' off'}">${ICON.flame}${S.st.streak}</span></a>
     <nav class="nav">
@@ -308,7 +308,7 @@ function renderSide() {
       <div class="foot-links">
         <button class="link" data-act="settings">${ICON.gear} Settings${S.st.ai.configured ? '' : '<i class="dot-s" data-tip="Add a free Gemini key for AI help"></i>'}</button>
         <button class="link" data-act="tour">${ICON.guide} Guide</button>
-        <a href="/api/export" download="ant-export.json" data-tip="Download everything as a file">Export</a>
+        <button class="link" data-act="export" data-tip="Download everything as a file">Export</button>
       </div>
     </div>`;
 }
@@ -316,7 +316,7 @@ function renderSide() {
 function treeItem(g, depth) {
   const kids = kidsOf(g.id).filter(isOpen);
   const on = S.route.view === 'goal' && S.route.id === g.id;
-  return `<a class="tree-item${on ? ' on' : ''}" href="#/g/${g.id}" style="--d:${depth}">${mark(g)}<span class="t">${esc(g.title)}</span></a>
+  return `<a class="tree-item${on ? ' on' : ''}" role="link" tabindex="0" data-href="#/g/${g.id}" style="--d:${depth}">${mark(g)}<span class="t">${esc(g.title)}</span></a>
     ${kids.map(k => treeItem(k, depth + 1)).join('')}`;
 }
 
@@ -354,7 +354,7 @@ function goalCard(g) {
   const cur = st.current_milestone_id ? S.I.ms.get(st.current_milestone_id) : null;
   const kids = kidsOf(g.id).filter(isOpen);
   const line = !isOpen(g) ? `Finished ${fmtDate(g.finished_at)}` : cur ? `Now: ${esc(cur.title)}` : chambersOf(g.id).length ? 'Every step is done' : 'No steps yet: open it to plan them';
-  return `<a class="gcard" href="#/g/${g.id}" style="--c:${g.color}">
+  return `<a class="gcard" role="link" tabindex="0" data-href="#/g/${g.id}" style="--c:${g.color}">
       <span class="gc-top">${mark(g)}<b>${esc(g.title)}</b></span>
       <span class="gc-now">${line}${kids.length ? ` · ${plural(kids.length, 'side project')}` : ''}</span>
       <span class="gc-foot">${bar(st.progress, g.color)}<span class="gc-pct">${pct(st.progress)}</span>${isOpen(g) ? paceHTML(g) : ''}</span>
@@ -462,9 +462,9 @@ function homeNext() {
   return `<section class="home-next" style="--c:${g.color}">
       <div class="hn-main"><span class="hn-k">Next up</span>
         <b class="hn-t">${esc(t.title)}</b>
-        <span class="hn-m"><a href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>${m ? `<span>· ${esc(m.title)}</span>` : ''}<span>· ${fmtMin(t.est_min)}</span></span></div>
+        <span class="hn-m"><a role="link" tabindex="0" data-href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>${m ? `<span>· ${esc(m.title)}</span>` : ''}<span>· ${fmtMin(t.est_min)}</span></span></div>
       <div class="hn-a"><button class="btn primary big" data-act="next-done" data-id="${t.id}">${ICON.check} Done</button>
-        <a class="btn big" href="#/today">Today's list</a></div>
+        <a class="btn big" role="link" tabindex="0" data-href="#/today">Today's list</a></div>
     </section>${qa}`;
 }
 
@@ -519,7 +519,7 @@ function nextCard() {
   const left = m ? tasksOfMs(m.id).filter(x => x.status === 'todo').length : 0;
   const item = todayItems().find(x => x.task.id === t.id);
   return `<section class="next" style="--c:${g.color}">
-      <div class="next-k"><span class="next-label">Next up</span><a href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>${m ? `<span>· ${esc(m.title)}</span>` : ''}
+      <div class="next-k"><span class="next-label">Next up</span><a role="link" tabindex="0" data-href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>${m ? `<span>· ${esc(m.title)}</span>` : ''}
         ${item && item.carried && t.planned_for ? `<span class="carry">${carryWord(t.planned_for)}</span>` : ''}</div>
       <h2 class="next-t">${esc(t.title)}</h2>
       <div class="next-m"><span>${ICON.clock}${fmtMin(t.est_min)}</span><span>${ICON.bolt}+10 XP</span>${left > 1 ? `<span>${left - 1} more in this step</span>` : left === 1 && m ? '<span>Last task of this step: +25 XP</span>' : ''}</div>
@@ -542,7 +542,7 @@ function renderToday() {
     const day = addDays(st.today, i);
     const list = (st.schedule[day] || []).map(e => ({ t: S.I.task.get(e.task_id), g: goalOf(e.goal_id), m: e.minutes })).filter(x => x.t && x.g);
     days.push(`<details class="day"><summary>${ICON.down}<b>${fmtDay(day)}</b><span>${list.length ? `${plural(list.length, 'task')} · ${fmtMin(list.reduce((a, x) => a + x.m, 0))}` : 'free'}</span></summary>
-      ${list.map(x => `<div class="day-t">${mark(x.g)}<a class="t" href="#/g/${x.g.id}">${esc(x.t.title)}</a><span class="dg">${esc(x.g.title)}</span><span class="num">${fmtMin(x.m)}</span>
+      ${list.map(x => `<div class="day-t">${mark(x.g)}<a class="t" role="link" tabindex="0" data-href="#/g/${x.g.id}">${esc(x.t.title)}</a><span class="dg">${esc(x.g.title)}</span><span class="num">${fmtMin(x.m)}</span>
         <button class="link" data-act="task-today" data-id="${x.t.id}">Do today</button></div>`).join('')}</details>`);
   }
   return `
@@ -582,7 +582,7 @@ function taskRow(t, o = {}) {
       <button class="check" data-act="toggle-task" data-id="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}">${ICON.check}</button>
       <span class="tt">${esc(t.title)}</span>
       ${carried}
-      ${g ? `<a class="tgoal" href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>` : ''}
+      ${g ? `<a class="tgoal" role="link" tabindex="0" data-href="#/g/${g.id}">${mark(g)}${esc(g.title)}</a>` : ''}
       ${late ? `<span class="late" data-tip="Due ${fmtDate(t.due)}">late</span>` : ''}
       <span class="tmeta">${meta}</span>
       ${doc}
@@ -615,8 +615,8 @@ function renderGoal(g) {
   const state = { paused: 'Paused', done: 'Finished', merged: 'Finished', archived: 'Archived' }[g.status];
   const body = { journal: renderJournal, story: renderStory, resources: renderResources }[tab] || renderPath;
   return `
-    ${parent ? `<div class="banner"><span>Side project of <a href="#/g/${parent.id}">${esc(parent.title)}</a>${g.status === 'merged' ? `, finished ${fmtDate(g.finished_at)}` : ''}</span>
-      <span class="banner-act"><a class="btn sm" href="#/g/${parent.id}">${ICON.back} Back</a>${open ? `<button class="btn sm primary" data-act="merge" data-id="${g.id}">${ICON.check} Finish & go back</button>` : ''}</span></div>` : ''}
+    ${parent ? `<div class="banner"><span>Side project of <a role="link" tabindex="0" data-href="#/g/${parent.id}">${esc(parent.title)}</a>${g.status === 'merged' ? `, finished ${fmtDate(g.finished_at)}` : ''}</span>
+      <span class="banner-act"><a class="btn sm" role="link" tabindex="0" data-href="#/g/${parent.id}">${ICON.back} Back</a>${open ? `<button class="btn sm primary" data-act="merge" data-id="${g.id}">${ICON.check} Finish & go back</button>` : ''}</span></div>` : ''}
     <header class="goal-head">
       <div class="gh-top">
         <h1>${g.icon ? `<span class="gicon">${esc(g.icon)}</span>` : ''}${esc(g.title)}</h1>
@@ -629,7 +629,7 @@ function renderGoal(g) {
       <div class="gh-prog">${bar(st.progress, g.color)}<span class="gh-pct">${pct(st.progress)}</span>${open ? paceHTML(g) : `<span class="state">${state}</span>`}</div>
       ${g.trackers && g.trackers.length ? `<div class="trks">${trackedHTML(g)}</div>` : ''}
     </header>
-    <nav class="tabs" aria-label="Goal sections">${tabs.map(([k, l]) => `<a class="tab${tab === k ? ' on' : ''}" href="#/g/${g.id}${k === 'path' ? '' : '/' + k}"${tab === k ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
+    <nav class="tabs" aria-label="Goal sections">${tabs.map(([k, l]) => `<a class="tab${tab === k ? ' on' : ''}" role="link" tabindex="0" data-href="#/g/${g.id}${k === 'path' ? '' : '/' + k}"${tab === k ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
     ${body(g)}`;
 }
 
@@ -693,7 +693,7 @@ function renderPath(g) {
 }
 
 function sideStop(b, x, y, flat) {
-  return `<a class="stop side${b.status === 'merged' ? ' done' : ''}"${flat ? '' : ` style="left:${x}px;top:${y}px"`} href="#/g/${b.id}" data-tip="Side project">
+  return `<a class="stop side${b.status === 'merged' ? ' done' : ''}"${flat ? '' : ` style="left:${x}px;top:${y}px"`} role="link" tabindex="0" data-href="#/g/${b.id}" data-tip="Side project">
       <span class="stop-dot">${b.icon ? esc(b.icon) : ICON.side}</span><span class="stop-l"><b>${esc(b.title)}</b><small>side project · ${b.status === 'merged' ? 'finished' : pct(b.stats.progress)}</small></span></a>`;
 }
 
@@ -757,7 +757,7 @@ function resCard(r) {
   const unit = esc(r.unit || 'units');
   const m = r.milestone_id ? S.I.ms.get(r.milestone_id) : null;
   const done = r.status === 'done';
-  const link = r.url ? `href="${esc(r.url)}" target="_blank" rel="noopener noreferrer"` : '';
+  const link = r.url ? `data-url="${esc(r.url)}" role="link" tabindex="0"` : '';
   return `<article class="res-card k-${r.kind}${done ? ' done' : ''}">
       <div class="res-cover" aria-hidden="true">${ICON[RES_ICON[r.kind]] || ICON.spark}<span>${RES_LABEL[r.kind] || 'Other'}</span></div>
       <div class="res-body">
@@ -816,7 +816,7 @@ function photoGrid(c, max = 4) {
 function entryMeta(c, g) {
   const bits = [];
   const m = c.milestone_id ? S.I.ms.get(c.milestone_id) : null;
-  if (c.goal_id !== g.id) { const o = goalOf(c.goal_id); if (o) bits.push(`<a class="chip" href="#/g/${o.id}" style="--c:${o.color}">${ICON.side}${esc(o.title)}</a>`); }
+  if (c.goal_id !== g.id) { const o = goalOf(c.goal_id); if (o) bits.push(`<a class="chip" role="link" tabindex="0" data-href="#/g/${o.id}" style="--c:${o.color}">${ICON.side}${esc(o.title)}</a>`); }
   if (m && c.kind !== 'milestone') bits.push(`<span class="chip">${ICON.flag}${esc(m.title)}</span>`);
   if (c.minutes) bits.push(`<span class="meta-i">${ICON.clock}${fmtMin(c.minutes)}</span>`);
   Object.entries(c.amounts || {}).forEach(([k, n]) => bits.push(`<span class="meta-i">${fmtNum(n)} ${esc(k)}</span>`));
@@ -986,7 +986,7 @@ function settingsModal() {
       { type: 'heading', label: 'Gemini' },
       { name: 'key', label: 'API key', type: 'password',
         placeholder: ai.configured ? `Saved key ending in ${ai.key_hint}` : 'Paste your key here',
-        hint: '<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a>'
+        hint: '<a data-url="https://aistudio.google.com/apikey" role="link" tabindex="0">Get a free key</a>'
           + (ai.source === 'env' ? ' · using GEMINI_API_KEY' : '') },
       { name: 'model', label: 'Model', type: 'select', value: ai.model, options: ai.models },
       ...(ai.source === 'settings' ? [{ name: 'clear_key', type: 'checkbox', label: 'Remove the saved key', value: false }] : []),
@@ -2079,6 +2079,14 @@ document.addEventListener('click', async e => {
   const toggler = e.target.closest('[data-act="menu"]');
   closeMenus(toggler ? toggler.closest('.menu-wrap') : null);
   const el = e.target.closest('[data-act]');
+  // links are plain elements, not <a href>: no address at the bottom on hover, and Ctrl+click can't open a browser window
+  const link = e.target.closest('[data-href], [data-url]');
+  if (link && !(el && link.contains(el))) {
+    e.preventDefault();
+    if (link.dataset.url) window.open(link.dataset.url, '_blank', 'noopener');
+    else go(link.dataset.href);
+    return;
+  }
   if (!el || el.disabled) return;
   const fn = ACT[el.dataset.act];
   if (!fn) return;
@@ -2087,6 +2095,11 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('keydown', e => {
+  // the browser's own shortcuts (print, save page, find, view source, caret browsing…) have no place in Ant
+  const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+  if ((mod && /^[dfghjopsu]$/i.test(e.key)) || /^F[1367]$/.test(e.key)) { e.preventDefault(); return; }
+  // Ctrl + and Ctrl − change Ant's own text size, not the browser's zoom
+  if (mod && /^[=+\-0]$/.test(e.key)) { e.preventDefault(); if (!e.repeat) textSize(e.key === '0' ? 0 : e.key === '-' ? -1 : 1); return; }
   if (Tour.on) { Tour.key(e); return; }
   if (ctx.el && ctxKey(e)) return;
   if (e.key === 'Escape' && S.modal) { closeModal(); return; }
@@ -2101,6 +2114,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && el.getAttribute && el.getAttribute('role') === 'button' && el.dataset.act) {
     e.preventDefault(); el.click(); return;
   }
+  if (e.key === 'Enter' && el.dataset && (el.dataset.href || el.dataset.url)) { e.preventDefault(); el.click(); return; }
   const typing = /^(input|textarea|select)$/i.test(el.tagName || '') || el.isContentEditable;
   if (S.modal || typing || e.ctrlKey || e.metaKey || e.altKey || !S.st) return;
   if (e.key === 'j' || e.key === 'l' || e.key === 'c') { e.preventDefault(); entryModal(); }
@@ -2133,7 +2147,7 @@ document.addEventListener('mouseleave', () => tip.classList.remove('on'));
 const ctx = { el: null, field: null, sel: null, copy: '', back: null };
 const it = (label, icon, act, data = {}, o = {}) => ({ label, icon, act, data, ...o });
 const idIn = (el, act) => { const b = el.querySelector(`[data-act="${act}"][data-id]`); return b ? +b.dataset.id : null; };
-const hashAt = el => { const a = el.closest('[data-href], a[href^="#/"]'); return a ? a.dataset.href || a.getAttribute('href') : null; };
+const hashAt = el => { const a = el.closest('[data-href]'); return a ? a.dataset.href : null; };
 const TEXT_IN = 'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=password]';
 
 function fieldMenu(f) {
@@ -2235,7 +2249,7 @@ function ctxFor(t) {
   if (t.closest('#modal-root')) return [...copy, ...photo].length ? [...copy, ...photo] : null;
   const pick = () => {
     let el, id;
-    if ((el = t.closest('a[target=_blank]'))) return [it('Open link', ICON.next, 'ctx-open', { url: el.href }), it('Copy link', ICON.copy, 'ctx-copy', { text: el.href })];
+    if ((el = t.closest('[data-url]'))) return [it('Open link', ICON.next, 'ctx-open', { url: el.dataset.url }), it('Copy link', ICON.copy, 'ctx-copy', { text: el.dataset.url })];
     if ((el = t.closest('.task'))) return taskMenu(idIn(el, 'toggle-task'));
     if ((el = t.closest('.next, .home-next')) && (id = idIn(el, 'next-done')) && !t.closest('a, [data-href]')) return taskMenu(id);
     if ((el = t.closest('.day-t'))) return taskMenu(idIn(el, 'task-today'));
@@ -2374,7 +2388,46 @@ Object.assign(ACT, {
     const r = S.I.res.get(+d.id);
     if (r) confirmModal('Delete this resource?', `“${esc(r.title)}” will be deleted.`, 'Delete', () => api('DELETE', `/api/resources/${r.id}`).then(() => toast('Deleted')));
   },
+  export: () => {
+    const a = document.createElement('a');
+    a.href = '/api/export';
+    a.download = 'ant-export.json';
+    a.click();
+  },
 });
+
+// ------------------------------------------------------------------ an app, not a page
+
+// Ctrl + / Ctrl − / Ctrl 0 and Ctrl + wheel (or a pinch) step through Ant's text sizes instead of zooming the page
+const SIZES = [['90', 'Small'], ['100', 'Normal'], ['110', 'Large'], ['125', 'Larger']];
+function textSize(d) {
+  if (!S.st) return;
+  const now = SIZES.findIndex(([v]) => v === S.st.look.size);
+  const k = d === 0 ? 1 : Math.max(0, Math.min(SIZES.length - 1, (now < 0 ? 1 : now) + d));
+  const [v, label] = SIZES[k];
+  toast(`Text size: ${label}`);
+  if (v === S.st.look.size) return;
+  S.st.look.size = v;
+  applyLook(S.st.look);
+  api('POST', '/api/settings/look', { size: v }).catch(ex => toast(ex.message, 'error'));
+}
+let wheelSum = 0, wheelAt = 0;
+addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  wheelSum += e.deltaY;
+  if (Math.abs(wheelSum) < 60 || performance.now() - wheelAt < 300) return;
+  textSize(wheelSum < 0 ? 1 : -1);
+  wheelSum = 0;
+  wheelAt = performance.now();
+}, { passive: false });
+
+// a file dropped where nothing takes it would make the window open it in place of Ant
+const strayDrop = e => !e.defaultPrevented && ([...e.dataTransfer.types].includes('Files') || !(e.target.closest && e.target.closest(TEXT_IN)));
+document.addEventListener('dragover', e => { if (strayDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+document.addEventListener('drop', e => { if (strayDrop(e)) e.preventDefault(); });
+// nothing in the interface can be picked up and dragged away
+document.addEventListener('dragstart', e => { if (!e.target.closest || !e.target.closest('[draggable="true"]')) e.preventDefault(); });
 
 let toastT;
 function toast(msg, kind, action) {
