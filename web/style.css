@@ -465,6 +465,18 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 .menu-i.danger, .menu-i.danger .i { color: var(--danger-text); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
 
+/* right-click: Ant's own menu, opened where the pointer is */
+.menu.ctx { display: block; position: fixed; left: 0; top: 0; right: auto; min-width: 216px; max-width: 300px; z-index: 95; padding: 5px;
+  animation: ctx-in .1s ease-out; transform-origin: top left; user-select: none; }
+.ctx .menu-i { padding: 7px 10px; font-size: 14px; gap: 10px; }
+.ctx .menu-i .i { width: 15px; height: 15px; flex: none; }
+.ctx .ctx-l { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx kbd { margin-left: 18px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-3); font: 12px var(--font); }
+.ctx .menu-i:disabled { color: var(--text-3); opacity: .55; cursor: default; }
+.ctx .menu-i:disabled:hover { background: transparent; }
+.ctx hr { margin: 4px 6px; }
+@keyframes ctx-in { from { opacity: 0; } to { opacity: 1; } }
+
 /* ---------------------------------------------------------------- path: the steps as levels on a winding trail */
 .path-layout { display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 30px; align-items: start; }
 @media (max-width: 900px) { .path-layout { grid-template-columns: 1fr; } }

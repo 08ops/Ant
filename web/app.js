@@ -196,6 +196,8 @@ const ICON = {
   pen: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.5 13.5h11M4 10.5l7-7 2 2-7 7H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   journal: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3.5 2h8.2a1 1 0 011 1v10a1 1 0 01-1 1H3.5zM3.5 2v12M6 5.2h4.4M6 7.8h4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   copy: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 10.6V3.6A1.1 1.1 0 014.1 2.5h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  cut: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="4.3" cy="11.8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.7" cy="11.8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.7 10.2L12 2.2M10.3 10.2L4 2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  paste: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M5.6 2.8H3.6a1 1 0 00-1 1v9.6a1 1 0 001 1h8.8a1 1 0 001-1V3.8a1 1 0 00-1-1h-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><rect x="5.6" y="1.6" width="4.8" height="2.6" rx=".8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   flag: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3.5 14.5V2.2M3.5 2.6h8.5l-2 3 2 3H3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   bolt: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M9.2 1.2L3 9h4.3l-.6 5.8L13 7H8.6z" fill="currentColor"/></svg>',
   download: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 2v8.2M4.6 7l3.4 3.4L11.4 7M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -2071,6 +2073,7 @@ const closeMenus = except => document.querySelectorAll('.menu-wrap.open').forEac
   if (b) b.setAttribute('aria-expanded', 'false');
 });
 document.addEventListener('click', async e => {
+  closeCtx();
   if (e.target.classList.contains('modal-back') && downOnBack) { closeModal(); return; }
   // a click anywhere closes open menus, except a click on the button that toggles that menu
   const toggler = e.target.closest('[data-act="menu"]');
@@ -2085,6 +2088,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('keydown', e => {
   if (Tour.on) { Tour.key(e); return; }
+  if (ctx.el && ctxKey(e)) return;
   if (e.key === 'Escape' && S.modal) { closeModal(); return; }
   if (S.modal && S.modal.lb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { ACT.lb({ d: e.key === 'ArrowLeft' ? -1 : 1 }); return; }
   if (e.key === 'Escape' && $('.menu-wrap.open')) {
@@ -2122,6 +2126,255 @@ document.addEventListener('mousemove', e => {
   tip.style.transform = `translate(${x}px, ${y}px)`;
 });
 document.addEventListener('mouseleave', () => tip.classList.remove('on'));
+
+// ------------------------------------------------------------------ right-click
+// Ant's own menu in place of the browser's: what you can do with the thing under the pointer
+
+const ctx = { el: null, field: null, sel: null, copy: '', back: null };
+const it = (label, icon, act, data = {}, o = {}) => ({ label, icon, act, data, ...o });
+const idIn = (el, act) => { const b = el.querySelector(`[data-act="${act}"][data-id]`); return b ? +b.dataset.id : null; };
+const hashAt = el => { const a = el.closest('[data-href], a[href^="#/"]'); return a ? a.dataset.href || a.getAttribute('href') : null; };
+const TEXT_IN = 'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=password]';
+
+function fieldMenu(f) {
+  let has = false;
+  try { has = f.selectionEnd > f.selectionStart; } catch { has = !!getSelection().toString(); }
+  const ro = f.readOnly || f.disabled;
+  return [
+    it('Cut', ICON.cut, 'ctx-edit', { cmd: 'cut' }, { key: 'Ctrl+X', off: !has || ro }),
+    it('Copy', ICON.copy, 'ctx-edit', { cmd: 'copy' }, { key: 'Ctrl+C', off: !has }),
+    it('Paste', ICON.paste, 'ctx-edit', { cmd: 'paste' }, { key: 'Ctrl+V', off: ro }),
+    '-',
+    it('Select all', null, 'ctx-edit', { cmd: 'selectAll' }, { key: 'Ctrl+A' }),
+  ];
+}
+
+function taskMenu(id) {
+  const t = S.I.task.get(id);
+  if (!t) return null;
+  const done = t.status === 'done';
+  const entry = done ? S.I.taskEntry.get(t.id) : null;
+  const onToday = todayItems().some(x => x.task.id === id && !x.done);
+  const items = [it(done ? 'Mark not done' : 'Mark done', done ? ICON.back : ICON.check, 'toggle-task', { id })];
+  if (!done) items.push(onToday ? it('Move to tomorrow', ICON.right, 'task-tomorrow', { id }) : it('Do today', ICON.sun, 'task-today', { id }));
+  if (entry) items.push(it(entry.doc ? 'Open journal entry' : 'Document it', entry.doc ? ICON.journal : ICON.camera, 'doc-task', { id }));
+  items.push(it('Edit task', ICON.edit, 'edit-task', { id }));
+  if (!(S.route.view === 'goal' && S.route.id === t.goal_id)) items.push(it('Open goal', ICON.next, 'ctx-go', { href: `#/g/${t.goal_id}` }));
+  items.push('-', it('Delete task', ICON.trash, 'ctx-del-task', { id }, { danger: true }));
+  return items;
+}
+
+function goalMenu(id) {
+  const g = goalOf(id);
+  if (!g) return null;
+  const here = S.route.view === 'goal' && S.route.id === g.id;
+  const items = [];
+  if (!here || S.route.tab !== 'path') items.push(it('Open', ICON.next, 'ctx-go', { href: `#/g/${g.id}` }));
+  if (!here || S.route.tab !== 'journal') items.push(it('Open journal', ICON.journal, 'ctx-go', { href: `#/g/${g.id}/journal` }));
+  if (isOpen(g)) items.push(it('Add to journal', ICON.camera, 'entry', { goal: g.id }));
+  if (isOpen(g) && !g.parent_id) items.push(it('Start a side project', ICON.side, 'branch', { id: g.id }));
+  items.push(it('Edit goal', ICON.edit, 'edit-goal', { id: g.id }), '-', it('Delete goal', ICON.trash, 'delete-goal', { id: g.id }, { danger: true }));
+  return items;
+}
+
+function stepMenu(gid, id) {
+  const m = S.I.ms.get(id), g = goalOf(gid);
+  if (!m || !g) return null;
+  const items = [];
+  if (!(S.route.view === 'goal' && S.route.id === g.id && selectedMs(g) === m.id)) items.push(it('Open step', ICON.next, 'open-ms', { goal: g.id, id }));
+  if (isOpen(g)) items.push(it('Add to journal', ICON.camera, 'entry', { goal: g.id, ms: id }));
+  items.push(m.status === 'done' ? it('Reopen step', ICON.back, 'ms-done', { id, v: 'todo' }) : it('Mark step done', ICON.check, 'ms-done', { id, v: 'done' }));
+  items.push(it('Edit step', ICON.edit, 'edit-ms', { id }), '-', it('Delete step', ICON.trash, 'delete-ms', { id }, { danger: true }));
+  return items;
+}
+
+function entryMenu(id) {
+  const c = S.I.commit.get(id);
+  if (!c) return null;
+  const items = [it(c.doc ? 'Edit entry' : 'Write it up', c.doc ? ICON.edit : ICON.pen, 'doc-entry', { id })];
+  if (c.photos && c.photos.length) items.push(it(c.photos.length > 1 ? 'Open photos' : 'Open photo', ICON.camera, 'photo', { c: id, i: 0 }));
+  items.push(it('Copy text', ICON.copy, 'ctx-copy-entry', { id }));
+  if (!AUTO_KINDS.includes(c.kind)) items.push('-', it('Delete entry', ICON.trash, 'del-log', { id }, { danger: true }));
+  return items;
+}
+
+function resMenu(id) {
+  const r = S.I.res.get(id);
+  if (!r) return null;
+  const items = [];
+  if (r.status === 'queued') items.push(it('Start it', ICON.play, 'res-start', { id }));
+  else if (r.status !== 'done') items.push(it(`Log ${r.unit || 'progress'}`, ICON.plus, 'res-log', { id }));
+  if (r.status !== 'done') items.push(it('Mark finished', ICON.check, 'res-done', { id }));
+  if (r.url) items.push(it('Open link', ICON.next, 'ctx-open', { url: r.url }), it('Copy link', ICON.copy, 'ctx-copy', { text: r.url }));
+  items.push(it('Edit', ICON.edit, 'edit-res', { id }), '-', it('Delete', ICON.trash, 'ctx-del-res', { id }, { danger: true }));
+  return items;
+}
+
+function backMenu() {
+  const g = S.route.view === 'goal' ? goalOf(S.route.id) : null;
+  const items = [];
+  if (S.st.goals.some(x => x.status === 'active')) items.push(it('Add a task for today', ICON.plus, 'ctx-quick'));
+  items.push(it('Add to journal', ICON.camera, 'entry', g && isOpen(g) ? { goal: g.id } : {}, { key: 'J' }), it('New goal', ICON.flag, 'new-goal', {}, { key: 'N' }), '-');
+  if (S.route.view !== 'hill') items.push(it('Colony', ICON.hill, 'ctx-go', { href: '#/hill' }, { key: 'H' }));
+  if (S.route.view !== 'today') items.push(it('Today', ICON.sun, 'ctx-go', { href: '#/today' }, { key: 'T' }));
+  items.push(it('Settings', ICON.gear, 'settings'), it('Guide', ICON.guide, 'tour'));
+  return items;
+}
+
+// the menu for whatever was clicked; null means no menu at all
+function ctxFor(t) {
+  const field = t.closest(TEXT_IN);
+  if (field) return fieldMenu(field);
+  if (t.closest('#tour, #buddy, #toast')) return null;
+  const sel = getSelection();
+  const picked = sel && !sel.isCollapsed && sel.rangeCount && sel.getRangeAt(0).intersectsNode(t) ? sel.toString().trim() : '';
+  ctx.copy = picked;
+  const copy = picked ? [it('Copy', ICON.copy, 'ctx-copy', {}, { key: 'Ctrl+C' })] : [];
+  const img = t.closest('img[src^="/photos/"]');
+  const photo = img ? [it('Copy photo', ICON.copy, 'ctx-copy-img', { src: img.getAttribute('src') })] : [];
+  if (t.closest('#modal-root')) return [...copy, ...photo].length ? [...copy, ...photo] : null;
+  const pick = () => {
+    let el, id;
+    if ((el = t.closest('a[target=_blank]'))) return [it('Open link', ICON.next, 'ctx-open', { url: el.href }), it('Copy link', ICON.copy, 'ctx-copy', { text: el.href })];
+    if ((el = t.closest('.task'))) return taskMenu(idIn(el, 'toggle-task'));
+    if ((el = t.closest('.next, .home-next')) && (id = idIn(el, 'next-done')) && !t.closest('a, [data-href]')) return taskMenu(id);
+    if ((el = t.closest('.day-t'))) return taskMenu(idIn(el, 'task-today'));
+    if ((el = t.closest('.j-card, .j-row, .j-mark')) && (id = idIn(el, 'doc-entry') || idIn(el, 'del-log'))) return entryMenu(id);
+    if ((el = t.closest('.res-card'))) return resMenu(idIn(el, 'edit-res'));
+    if ((el = t.closest('[data-act="select-ms"], [data-act="open-ms"]'))) return stepMenu(+el.dataset.goal, +el.dataset.id);
+    if ((el = t.closest('[data-act="open-goal"]'))) return goalMenu(+el.dataset.id);
+    const m = /^#\/g\/(\d+)/.exec(hashAt(t) || '');
+    if (m) return goalMenu(+m[1]);
+    if (t.closest('.goal-head, .tabs') && S.route.view === 'goal') return goalMenu(S.route.id);
+    return null;
+  };
+  const own = pick();
+  if (own) return [...copy, ...(copy.length ? ['-'] : []), ...photo, ...own];
+  if (copy.length || photo.length) return [...copy, ...photo];
+  return S.modal ? null : backMenu();
+}
+
+function openCtx(items, x, y, kb) {
+  closeCtx();
+  const clean = items.filter((v, i, a) => v !== '-' || (i > 0 && i < a.length - 1 && a[i - 1] !== '-'));
+  const attrs = d => Object.entries(d).map(([k, v]) => ` data-${k}="${esc(String(v))}"`).join('');
+  const m = document.createElement('div');
+  m.id = 'ctx';
+  m.className = 'menu ctx';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = clean.map(v => v === '-' ? '<hr>'
+    : `<button class="menu-i${v.danger ? ' danger' : ''}" role="menuitem" data-act="${v.act}"${attrs(v.data)}${v.off ? ' disabled' : ''}>${v.icon || '<span class="i"></span>'}<span class="ctx-l">${esc(v.label)}</span>${v.key ? `<kbd>${v.key}</kbd>` : ''}</button>`).join('');
+  document.body.appendChild(m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  if (x + w > innerWidth - 6) x = Math.max(6, x - w);
+  if (y + h > innerHeight - 6) y = Math.max(6, innerHeight - h - 6);
+  m.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  ctx.el = m;
+  if (kb) { const f = m.querySelector('.menu-i:not(:disabled)'); if (f) f.focus(); }
+}
+
+function closeCtx(refocus) {
+  if (!ctx.el) return;
+  const inside = ctx.el.contains(document.activeElement);
+  ctx.el.remove();
+  ctx.el = null;
+  if (refocus && inside && ctx.back && ctx.back.isConnected) ctx.back.focus();
+}
+
+document.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  tip.classList.remove('on');
+  closeMenus(null);
+  const t = e.target instanceof Element ? e.target : e.target.parentElement;
+  if (!t || Tour.on || !S.st || t.closest('#ctx')) { closeCtx(); return; }
+  const items = ctxFor(t);
+  if (!items || !items.length) { closeCtx(); return; }
+  const field = t.closest(TEXT_IN);
+  ctx.field = field;
+  ctx.sel = null;
+  if (field) { try { ctx.sel = [field.selectionStart, field.selectionEnd]; } catch {} }
+  ctx.back = document.activeElement;
+  const kb = e.button !== 2;
+  let x = e.clientX, y = e.clientY;
+  if (kb) { const r = t.getBoundingClientRect(); x = r.left + Math.min(24, r.width / 2); y = r.top + Math.min(r.height, 28); }
+  openCtx(items, x, y, kb);
+});
+// clicks in the menu must not take focus from a text box, so Cut and Copy still see its selection
+document.addEventListener('mousedown', e => {
+  if (!ctx.el) return;
+  if (ctx.el.contains(e.target)) e.preventDefault();
+  else closeCtx();
+});
+addEventListener('blur', () => closeCtx());
+addEventListener('resize', () => closeCtx());
+addEventListener('hashchange', () => closeCtx());
+document.addEventListener('scroll', () => closeCtx(), true);
+
+function ctxKey(e) {
+  if (e.key === 'Escape') { e.preventDefault(); closeCtx(true); return true; }
+  const items = [...ctx.el.querySelectorAll('.menu-i:not(:disabled)')];
+  const i = items.indexOf(document.activeElement);
+  let n = -1;
+  if (e.key === 'ArrowDown') n = i < 0 ? 0 : (i + 1) % items.length;
+  else if (e.key === 'ArrowUp') n = i <= 0 ? items.length - 1 : i - 1;
+  else if (e.key === 'Home') n = 0;
+  else if (e.key === 'End') n = items.length - 1;
+  if (n >= 0 && items.length) { e.preventDefault(); items[n].focus(); return true; }
+  if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { e.preventDefault(); items[i].click(); return true; }
+  closeCtx(e.key === 'Tab');
+  return e.key === 'Tab' ? (e.preventDefault(), true) : false;
+}
+
+Object.assign(ACT, {
+  'ctx-go': d => go(d.href),
+  'ctx-open': d => { window.open(d.url, '_blank', 'noopener'); },
+  'ctx-copy': async d => { await copyText(d.text || ctx.copy); toast(d.text ? 'Link copied' : 'Copied'); },
+  'ctx-copy-entry': async d => {
+    const c = S.I.commit.get(+d.id);
+    if (!c) return;
+    const body = (c.body || c.raw || '').replace(/!\[[^\]]*\]\(photo:\d+\)\n?/g, '').trim();
+    await copyText(body ? `${c.message}\n\n${body}` : c.message);
+    toast('Copied');
+  },
+  'ctx-copy-img': async d => {
+    const img = new Image();
+    img.src = d.src;
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = img.naturalWidth;
+    cv.height = img.naturalHeight;
+    cv.getContext('2d').drawImage(img, 0, 0);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    toast('Photo copied');
+  },
+  'ctx-edit': async d => {
+    const f = ctx.field;
+    if (!f || !f.isConnected) return;
+    f.focus();
+    if (ctx.sel) { try { f.setSelectionRange(ctx.sel[0], ctx.sel[1]); } catch {} }
+    if (d.cmd !== 'paste') { document.execCommand(d.cmd); return; }
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { toast('Press Ctrl+V to paste'); return; }
+    document.execCommand('insertText', false, text);
+  },
+  'ctx-quick': () => {
+    const box = () => {
+      const i = $('form[data-form="quick-task"] input[name=title]');
+      if (i) { i.focus(); i.scrollIntoView({ block: 'center', behavior: REDUCED ? 'auto' : 'smooth' }); }
+      return !!i;
+    };
+    if (!box()) { addEventListener('hashchange', () => setTimeout(box), { once: true }); go('#/today'); }
+  },
+  'ctx-del-task': d => {
+    const t = S.I.task.get(+d.id);
+    if (t) confirmModal('Delete this task?', `“${esc(t.title)}” will be deleted.`, 'Delete', () => api('DELETE', `/api/tasks/${t.id}`).then(() => toast('Deleted')));
+  },
+  'ctx-del-res': d => {
+    const r = S.I.res.get(+d.id);
+    if (r) confirmModal('Delete this resource?', `“${esc(r.title)}” will be deleted.`, 'Delete', () => api('DELETE', `/api/resources/${r.id}`).then(() => toast('Deleted')));
+  },
+});
 
 let toastT;
 function toast(msg, kind, action) {
