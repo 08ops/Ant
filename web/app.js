@@ -1020,11 +1020,34 @@ const hours = (a, b) => [['off', 'Off'], ...Array.from({ length: b - a + 1 }, (_
 const buddyJournal = () => S.st.look.buddy === 'on' && S.st.look.r_journal === 'on';
 
 // something the ant (or the desktop ant) asks the page to do
-function buddyDo(what) {
+async function buddyDo(what) {
   const [k, id] = String(what || '').split(':');
   if (k === 'today') go('#/today');
   else if (k === 'entry') ACT.entry({});
   else if (k === 'doc-task') { const c = S.I.taskEntry.get(+id); if (c) entryModal({ commitId: c.id }); else ACT.entry({}); }
+  else if (k === 'goal' || k === 'planned') {
+    await api('GET', '/api/state');     // it was made outside this window (by the Claude skill), so fetch it first
+    const g = goalOf(id);
+    if (!g) return;
+    go(`#/g/${g.id}`);
+    if (k === 'planned') setTimeout(() => welcomeGoal(g.id), REDUCED ? 0 : 600);
+  }
+}
+
+// a goal just planned for you: the ant says what's in it and what comes first
+function welcomeGoal(gid) {
+  const g = goalOf(gid);
+  if (!g) return;
+  const steps = chambersOf(g.id).length;
+  const tasks = (S.I.tasksBy.get(g.id) || []).filter(t => t.status === 'todo').length;
+  const day = Object.keys(S.st.schedule).sort().find(d => (S.st.schedule[d] || []).some(e => e.goal_id === g.id));
+  const e = day && S.st.schedule[day].find(x => x.goal_id === g.id);
+  const t = e && S.I.task.get(e.task_id);
+  const when = day === S.st.today ? 'today' : day === addDays(S.st.today, 1) ? 'tomorrow' : day ? fmtDay(day) : '';
+  const text = `New goal: “${g.title}”. ${plural(steps, 'step')}, ${plural(tasks, 'task')}.`
+    + (t ? ` First up ${when}: “${t.title}” (${fmtMin(e.minutes)}).` : '');
+  if (S.st.look.buddy !== 'on') { toast(`New goal: ${g.title}`); return; }
+  Buddy.say({ text, cheer: true, actions: day === S.st.today ? [{ label: "Today's list", run: () => go('#/today') }] : [] });
 }
 
 // a reminder that's due (or an action handed over by the desktop ant), checked on open, on focus and every minute

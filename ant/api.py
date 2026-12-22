@@ -303,11 +303,12 @@ def insert_roadmap(db, goal_id, milestones, when=None):
             rt = str(r.get("title", "")).strip()[:200]
             if not rt:
                 continue
-            db.run("INSERT INTO resources (goal_id, milestone_id, kind, title, author, unit, total, status, created_at)"
-                   " VALUES (?,?,?,?,?,?,?,?,?)",
+            url = str(r.get("url") or "").strip()[:500]
+            db.run("INSERT INTO resources (goal_id, milestone_id, kind, title, author, url, unit, total, status, created_at)"
+                   " VALUES (?,?,?,?,?,?,?,?,?,?)",
                    (goal_id, mid, r.get("kind") if r.get("kind") in RES_KINDS else "other", rt,
-                    str(r.get("author", "")).strip()[:120], str(r.get("unit") or "chapters").strip()[:20],
-                    max(0, int(r.get("total") or 0)), "queued", ts))
+                    str(r.get("author", "")).strip()[:120], url if re.match(r"https?://", url) else "",
+                    str(r.get("unit") or "chapters").strip()[:20], max(0, int(r.get("total") or 0)), "queued", ts))
     return made
 
 
@@ -790,6 +791,20 @@ def post_buddy_seen(db, body):
     return {"state": None}
 
 
+@route("POST", r"/api/show")
+def post_show(db, body):
+    """Ask the Ant window to open something when it next has focus: a goal ("goal:7"), a goal just planned
+    for you, which the ant then announces ("planned:7"), or today's list ("today"). Used by the Claude skill."""
+    what = _s(body, "what", 40)
+    m = re.fullmatch(r"(goal|planned):(\d+)|today", what)
+    if not m:
+        raise ApiError("what must be today, goal:<id> or planned:<id>")
+    if m.group(2):
+        _get(db, "goals", int(m.group(2)))
+    buddy.hand_to_window(db, what, datetime.now())
+    return {"state": None}
+
+
 @route("POST", r"/api/buddy/poke")
 def post_buddy_poke(db, body):
     """Settings' 'Try it': the desktop ant walks on and says hello."""
@@ -833,7 +848,7 @@ def apply_roadmap(db, body, gid):
                 db.run("DELETE FROM resources WHERE milestone_id=? AND status='queued'", (m["id"],))
                 db.run("DELETE FROM milestones WHERE id=?", (m["id"],))
     made = insert_roadmap(db, gid, milestones)
-    src = {"gemini": "Gemini", "pasted": "your own plan"}.get(body.get("source"), "built-in roadmap")
+    src = {"gemini": "Gemini", "claude": "Claude", "pasted": "your own plan"}.get(body.get("source"), "built-in roadmap")
     log_commit(db, gid, "plan", f"Planned {len(made)} step{'s' if len(made) != 1 else ''} ({src})")
     return {"milestone_ids": made}
 
