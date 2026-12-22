@@ -231,13 +231,23 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 .hill { display: block; --ink: #fbf0dc; --halo: rgba(38, 22, 10, .78); }
 .hill-wrap { position: relative; }
 .hill-fx { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
-/* sky */
-.sky-a { stop-color: #eee4cf; } .sky-b { stop-color: #f5d9ab; }
-.sun-a { stop-color: #fff3d2; stop-opacity: .95; } .sun-b { stop-color: #ffd893; stop-opacity: .42; } .sun-c { stop-color: #ffd893; stop-opacity: 0; }
-.sun { fill: #fff5dc; }
-.stars { display: none; }
-.hills-far { fill: #ddcba2; }
-.hills-near { fill: #c3b787; }
+/* life over the colony (live.js): the night's dimming, the weather, animals passing */
+.hill-live { position: absolute; left: 0; top: 0; pointer-events: none; overflow: hidden; }
+.hill-live > div { position: absolute; left: 0; right: 0; }
+.hl-wx, .hl-life { top: 0; bottom: 0; }
+.hl-dim { background: linear-gradient(rgba(10, 16, 38, 0), rgb(10, 16, 38) 44px); opacity: 0; }
+/* sky: these are a clear afternoon; live.js sets the --hs-* colours for the hour and the weather */
+.sky-a { stop-color: var(--hs-a, #eee4cf); } .sky-m { stop-color: var(--hs-m, #f2dfbd); } .sky-b { stop-color: var(--hs-b, #f5d9ab); }
+.sun-a { stop-color: var(--hs-sun-a, #fff3d2); stop-opacity: .95; } .sun-b { stop-color: var(--hs-sun-b, #ffd893); stop-opacity: .42; }
+.sun-c { stop-color: var(--hs-sun-b, #ffd893); stop-opacity: 0; }
+.sun { fill: var(--hs-sun, #fff5dc); }
+.sun-g { opacity: var(--hs-sun-o, 1); }
+.moon-g { opacity: var(--hs-moon-o, 0); }
+.moon { fill: #f3eedf; } .moon-d { fill: rgba(196, 206, 232, .14); }
+.moon-a { stop-color: #e4e9ff; stop-opacity: .34; } .moon-b { stop-color: #aebbe6; stop-opacity: 0; }
+.stars { fill: rgba(240, 244, 255, .85); opacity: var(--hs-stars, 0); }
+.hills-far { fill: var(--hs-far, #ddcba2); }
+.hills-near { fill: var(--hs-near, #c3b787); }
 /* soil */
 .soil-1 { stop-color: #ad8456; } .soil-2 { stop-color: #8e6540; } .soil-3 { stop-color: #563924; }
 .hum-a { stop-color: #4a311d; } .hum-b { stop-color: #4a311d; stop-opacity: 0; }
@@ -309,12 +319,11 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 /* night */
 :root[data-theme=dark] .hill-wrap { background: #2a1d13; border-color: var(--line); }
 :root[data-theme=dark] .hill { --ink: #f1e3ca; --halo: rgba(8, 5, 2, .85); }
-:root[data-theme=dark] .sky-a { stop-color: #0d1424; } :root[data-theme=dark] .sky-b { stop-color: #27304a; }
-:root[data-theme=dark] .sun-a { stop-color: #dfe6ff; stop-opacity: .42; } :root[data-theme=dark] .sun-b { stop-color: #aebbe6; stop-opacity: .12; }
-:root[data-theme=dark] .sun-c { stop-color: #aebbe6; stop-opacity: 0; }
-:root[data-theme=dark] .sun { fill: #ece8d8; }
-:root[data-theme=dark] .stars { display: inline; fill: rgba(232, 238, 255, .7); }
-:root[data-theme=dark] .hills-far { fill: #222b42; } :root[data-theme=dark] .hills-near { fill: #1a2131; }
+:root[data-theme=dark] .sky-a { stop-color: var(--hs-a, #0d1424); } :root[data-theme=dark] .sky-m { stop-color: var(--hs-m, #18203a); }
+:root[data-theme=dark] .sky-b { stop-color: var(--hs-b, #27304a); }
+:root[data-theme=dark] .sun-g { opacity: var(--hs-sun-o, 0); } :root[data-theme=dark] .moon-g { opacity: var(--hs-moon-o, 1); }
+:root[data-theme=dark] .stars { fill: rgba(232, 238, 255, .7); opacity: var(--hs-stars, 1); }
+:root[data-theme=dark] .hills-far { fill: var(--hs-far, #222b42); } :root[data-theme=dark] .hills-near { fill: var(--hs-near, #1a2131); }
 :root[data-theme=dark] .soil-1 { stop-color: #6c4f33; } :root[data-theme=dark] .soil-2 { stop-color: #4d3724; } :root[data-theme=dark] .soil-3 { stop-color: #2a1d13; }
 :root[data-theme=dark] .hum-a { stop-color: #261910; } :root[data-theme=dark] .hum-b { stop-color: #261910; }
 :root[data-theme=dark] .rock-a { stop-color: #a69886; } :root[data-theme=dark] .rock-b { stop-color: #746856; } :root[data-theme=dark] .rock-c { stop-color: #42382d; }

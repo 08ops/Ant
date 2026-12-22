@@ -52,6 +52,14 @@ const Hill = (() => {
     return loop(pts);
   }
 
+  /* the lit part of the moon, radius r, at phase 0 (new) … .5 (full) … 1 (new again), lit on the right while it waxes
+     (as seen from the north; flip it for the south). The outer edge is a half circle, the shadow's edge half an ellipse. */
+  function moonPath(r, phase) {
+    const c = Math.cos(phase * Math.PI * 2), rx = r1(Math.abs(c) * r), wax = phase < 0.5;
+    const d = `M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${rx} ${r} 0 0 ${c > 0 ? 0 : 1} 0 ${-r}Z`;
+    return wax ? d : `M0 ${-r}A${r} ${r} 0 0 0 0 ${r}A${rx} ${r} 0 0 ${c > 0 ? 1 : 0} 0 ${-r}Z`;
+  }
+
   let ctx2d;
   function textW(s, font) {
     try {
@@ -131,8 +139,9 @@ const Hill = (() => {
   }
 
   const DEFS = `<defs>
-    <linearGradient id="hSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-a"/><stop offset="1" class="sky-b"/></linearGradient>
+    <linearGradient id="hSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-a"/><stop offset=".55" class="sky-m"/><stop offset="1" class="sky-b"/></linearGradient>
     <radialGradient id="hSun"><stop offset="0" class="sun-a"/><stop offset=".4" class="sun-b"/><stop offset="1" class="sun-c"/></radialGradient>
+    <radialGradient id="hMoon"><stop offset=".2" class="moon-a"/><stop offset="1" class="moon-b"/></radialGradient>
     <linearGradient id="hSoil" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="soil-1"/><stop offset=".45" class="soil-2"/><stop offset="1" class="soil-3"/></linearGradient>
     <linearGradient id="hHumus" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="hum-a"/><stop offset="1" class="hum-b"/></linearGradient>
     <linearGradient id="hMound" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" class="mound-a"/><stop offset=".55" class="mound-b"/><stop offset="1" class="mound-c"/></linearGradient>
@@ -168,18 +177,17 @@ const Hill = (() => {
     const deepest = rows.length ? rows[rows.length - 1].y : G + 96;
     const H = Math.round(Math.max(opts.minHeight || 0, rows.length ? y - 14 : G + 170));
 
-    const out = [`<svg class="hill" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your colony: ${rows.length} tunnel${rows.length === 1 ? '' : 's'}">`, DEFS];
+    const out = [`<svg class="hill" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" data-g="${G}" data-top="${top}" data-cx="${cx}" data-bw="${bw}" data-mh="${mh}" role="img" aria-label="Your colony: ${rows.length} tunnel${rows.length === 1 ? '' : 's'}">`, DEFS];
 
-    // ---- sky: soft light, a hazy sun (a moon and stars at night), hills far off
+    // ---- sky: soft light, the sun (or the moon and stars), hills far off. They start where they'd be on a clear
+    // afternoon; live.js then moves the sun and the moon with the clock and colours the sky for the hour and the weather
     out.push(`<rect width="${W}" height="${G + 2}" fill="url(#hSky)"/>`);
     const sunX = W - 96, sunY = 54;
     let stars = '';
-    for (let i = 0; i < 46; i++) {
-      const sx = rand() * W, sy = 6 + rand() * (G - 60), sr = 0.4 + rand() * 0.8;
-      if (Math.hypot(sx - sunX, sy - sunY) > 60) stars += dot(sx, sy, sr);
-    }
+    for (let i = 0; i < 46; i++) stars += dot(rand() * W, 6 + rand() * (G - 60), 0.4 + rand() * 0.8);
     out.push(`<path class="stars" d="${stars}"/>`,
-      `<circle cx="${sunX}" cy="${sunY}" r="80" fill="url(#hSun)"/><circle class="sun" cx="${sunX}" cy="${sunY}" r="16"/>`);
+      `<g class="moon-g" transform="translate(${sunX} ${sunY})"><circle r="46" fill="url(#hMoon)"/><circle class="moon-d" r="11"/><path class="moon" d="${moonPath(11, 0.42)}"/></g>`,
+      `<g class="sun-g" transform="translate(${sunX} ${sunY})"><circle r="80" fill="url(#hSun)"/><circle class="sun" r="16"/></g>`);
     const far = wave(G - 36, W, 10, 150, 1.3, 30), near = wave(G - 17, W, 6, 95, 4.1, 30);
     out.push(`<path class="hills-far" d="${smooth(far)} L${W + 40} ${G + 2} L-40 ${G + 2}Z"/>`,
       `<path class="hills-near" d="${smooth(near)} L${W + 40} ${G + 2} L-40 ${G + 2}Z"/>`);
@@ -403,5 +411,5 @@ const Hill = (() => {
     return out.join('\n');
   }
 
-  return { colony, ant: ANT };
+  return { colony, ant: ANT, moonPath };
 })();

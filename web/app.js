@@ -396,6 +396,7 @@ function mountHill() {
     reduced: REDUCED, minHeight: 300, level: st.xp.level,
     surfaceAnts: st.xp.today ? 2 : st.streak ? 1 : 0, shaftAnts: todayMin ? 2 : 0,
   });
+  Live.mount(box);
 }
 let resizeT;
 window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(mountHill, 120); });
