@@ -962,7 +962,7 @@ function renderStory(g) {
 // ---------------------------------------------------------------- settings
 
 function settingsModal() {
-  const ai = S.st.ai, look = S.st.look;
+  const ai = S.st.ai, look = S.st.look, place = (S.st.weather || {}).place || '';
   const before = { ...look };
   formModal({
     title: 'Settings',
@@ -971,6 +971,8 @@ function settingsModal() {
       { name: 'theme', label: 'Theme', type: 'select', value: look.theme, options: [['light', 'Paper (light)'], ['dark', 'Night (dark)']], half: true },
       { name: 'size', label: 'Text size', type: 'select', value: look.size, options: [['90', 'Small'], ['100', 'Normal'], ['110', 'Large'], ['125', 'Larger']], half: true },
       { name: 'accent', label: 'Accent colour', type: 'swatches', value: look.accent, options: Object.entries(ACCENTS) },
+      { name: 'town', label: 'Weather over the colony', value: place, placeholder: 'Your town, e.g. Lisbon', maxlength: 80,
+        hint: 'Only the town goes out, to open-meteo.com' },
       { type: 'heading', label: 'Progress' },
       { name: 'daily_xp', label: 'Daily goal', type: 'select', value: look.daily_xp,
         options: [['10', 'Light: 10 XP a day'], ['20', 'Easy: 20 XP a day'], ['30', 'Steady: 30 XP a day'], ['50', 'Serious: 50 XP a day'], ['80', 'Intense: 80 XP a day']],
@@ -1005,7 +1007,12 @@ function settingsModal() {
         buddy: v.buddy, desk: v.desk, r_morning: v.r_morning, r_afternoon: v.r_afternoon, r_evening: v.r_evening, r_journal: v.r_journal,
       });
       await api('POST', '/api/settings/ai', { key: v.key || '', model: v.model, clear_key: !!v.clear_key });
-      toast('Saved');
+      const town = (v.town || '').trim();
+      if (town !== place) {
+        const r = await api('POST', '/api/settings/weather', { town });
+        Live.refresh();
+        toast(r.place ? `Saved: weather from ${r.place}` : 'Saved');
+      } else toast('Saved');
     },
   });
 }

@@ -233,9 +233,22 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 .hill-fx { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
 /* life over the colony (live.js): the night's dimming, the weather, animals passing */
 .hill-live { position: absolute; left: 0; top: 0; pointer-events: none; overflow: hidden; }
-.hill-live > div { position: absolute; left: 0; right: 0; }
+.hill-live > div, .hl-wx > div, .hl-life > div { position: absolute; left: 0; right: 0; }
 .hl-wx, .hl-life { top: 0; bottom: 0; }
 .hl-dim { background: linear-gradient(rgba(10, 16, 38, 0), rgb(10, 16, 38) 44px); opacity: 0; }
+.hl-deck { top: 0; background: linear-gradient(var(--hl-cloud), transparent); }
+.hl-lane { will-change: transform; }
+.hl-cloud { position: absolute; top: 0; }
+.hl-cloud svg { display: block; fill: var(--hl-cloud); }
+.hl-fall { top: 0; overflow: hidden; }
+.hl-fall i { position: absolute; will-change: transform; }
+.hl-rain i { background: var(--hl-rain); }
+.hl-snow i { background: var(--hl-snow); }
+.hl-wx > .hl-fog { right: auto; background: radial-gradient(closest-side, var(--hl-fog), transparent) 0 0 / 360px 100% repeat-x; }
+.hl-haze { background: linear-gradient(transparent, var(--hl-fog) 70%, transparent); opacity: .7; }
+.hl-flash { top: 0; background: rgb(255 252 240 / .8); opacity: 0; }
+.hl-bolt { top: 0; filter: drop-shadow(0 0 4px rgb(255 250 220 / .9)); }
+.hl-bolt path { fill: none; stroke: #fffbea; stroke-width: 2; stroke-linejoin: round; }
 /* sky: these are a clear afternoon; live.js sets the --hs-* colours for the hour and the weather */
 .sky-a { stop-color: var(--hs-a, #eee4cf); } .sky-m { stop-color: var(--hs-m, #f2dfbd); } .sky-b { stop-color: var(--hs-b, #f5d9ab); }
 .sun-a { stop-color: var(--hs-sun-a, #fff3d2); stop-opacity: .95; } .sun-b { stop-color: var(--hs-sun-b, #ffd893); stop-opacity: .42; }

@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, buddy, planner, plantext
+from . import ai, buddy, planner, plantext, weather
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -44,6 +44,19 @@ _DATA_URL = re.compile(r"^data:(image/[a-z]+);base64,(.+)$", re.S)
 def _setting(db, key, default=""):
     v = db.val("SELECT value FROM settings WHERE key=?", (key,))
     return default if v is None else v
+
+
+def _put_setting(db, key, value):
+    db.run("INSERT INTO settings (key, value) VALUES (?, ?) "
+           "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def _json_setting(db, key):
+    try:
+        v = json.loads(_setting(db, key) or "null")
+    except ValueError:
+        return None
+    return v if isinstance(v, dict) else None
 
 
 def _ai_config(db):
@@ -402,6 +415,8 @@ def build_state(db):
     # never send the key itself to the page: only whether there is one, and its last 4 characters
     st["ai"] = {"configured": bool(key), "source": source, "key_hint": key[-4:] if key else "",
                 "model": model, "models": ai.MODELS}
+    place = _json_setting(db, "weather_place")
+    st["weather"] = {"place": place["label"] if place else ""}
     return st
 
 
@@ -765,6 +780,49 @@ def save_look(db, body):
     if "desk" in body:
         buddy.sync(str(body["desk"]) == "on", db.path)
     return {}
+
+
+# the weather over the colony -------------------------------------------------------
+
+@route("GET", r"/api/weather", locked=False)
+def get_weather(db, body):
+    """The weather where you live, if you gave Ant your town: from Open-Meteo, fetched at most every half hour."""
+    with db.lock:
+        place, cached = _json_setting(db, "weather_place"), _json_setting(db, "weather_now")
+    if not place:
+        return {"weather": None, "state": None}
+    w, new = weather.current(place, cached)       # may wait on the network: not under the lock
+    if new:
+        with db.lock:
+            _put_setting(db, "weather_now", json.dumps(w))
+            db.commit()
+    return {"weather": w, "state": None}
+
+
+@route("POST", r"/api/settings/weather", locked=False)
+def save_weather_place(db, body):
+    """Your town, for the colony's weather: looked up once to find where it is. An empty town turns the weather off."""
+    town = _s(body, "town", 80)
+    place = None
+    if town:
+        try:
+            place = weather.find_place(town)
+        except weather.WeatherError as e:
+            raise ApiError(str(e))
+        if not place:
+            raise ApiError(f"couldn't find a town called \u201c{town}\u201d: check the spelling, or add the country after a comma")
+    with db.lock:
+        try:
+            if place:
+                _put_setting(db, "weather_place", json.dumps(place))
+            else:
+                db.run("DELETE FROM settings WHERE key='weather_place'")
+            db.run("DELETE FROM settings WHERE key='weather_now'")
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        return {"place": place["label"] if place else "", "state": build_state(db)}
 
 
 # the ant who reminds you ----------------------------------------------------------

@@ -18,6 +18,12 @@ room: finished rooms hold stores, the room you're on glows, and the faint outlin
 Ants walk where you worked this week, and the mound grows as you level up. Click a room to open
 that step, or a goal's name to open the goal.
 
+The sky over the colony follows your clock: sunrise, day, sunset and night, with the moon in its
+real phase. Type your town in **Settings** and the real weather there shows too: clouds, rain,
+snow, fog and storms. Ant looks the town up on [Open-Meteo](https://open-meteo.com) (free, no key)
+and fetches the weather there at most every half hour; only the town's name, and then its
+coordinates, leave your computer. Leave the town empty to keep a fair sky.
+
 **Adding a task:** type it in the *Add a task for today* box at the top of Colony or Today and pick
 the goal. It goes into the step you're on and onto today's list. Inside a goal, each step also has
 an *Add a task to this step* box.
@@ -111,7 +117,9 @@ Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
 - `skills/ant-plan/`: the Claude Code skill that plans a goal into Ant (`scripts/ant.py` talks to Ant)
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
   reading pasted plans (`plantext.py`), Gemini (`ai.py`), sample data (`sample.py`)
-- `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant
-- `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the first-run guide (`tour.js`),
+- `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;
+  `ant/weather.py`: the weather over the colony (Open-Meteo)
+- `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
+  over it (`live.js`), the first-run guide (`tour.js`),
   the reminder ant (`buddy.js`), styles (`style.css`). `web/buddy/` holds the desktop ant's frames,
   rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing)
