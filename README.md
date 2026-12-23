@@ -23,6 +23,9 @@ real phase. Type your town in **Settings** and the real weather there shows too:
 snow, fog and storms. Ant looks the town up on [Open-Meteo](https://open-meteo.com) (free, no key)
 and fetches the weather there at most every half hour; only the town's name, and then its
 coordinates, leave your computer. Leave the town empty to keep a fair sky.
+Now and then an animal passes, if the hour and the weather suit it: birds and butterflies on fair
+days, a ladybug in the grass, snails and earthworms after rain, bats at dusk, fireflies on warm
+nights, leaves on a windy day. With reduced motion turned on in Windows, nothing moves.
 
 **Adding a task:** type it in the *Add a task for today* box at the top of Colony or Today and pick
 the goal. It goes into the step you're on and onto today's list. Inside a goal, each step also has

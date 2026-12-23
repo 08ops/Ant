@@ -241,6 +241,7 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 .hl-cloud { position: absolute; top: 0; }
 .hl-cloud svg { display: block; fill: var(--hl-cloud); }
 .hl-fall { top: 0; overflow: hidden; }
+.hl-fall b { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .hl-fall i { position: absolute; will-change: transform; }
 .hl-rain i { background: var(--hl-rain); }
 .hl-snow i { background: var(--hl-snow); }
@@ -249,6 +250,27 @@ h1 .gicon { font-size: 32px; width: auto; margin-right: 12px; vertical-align: -3
 .hl-flash { top: 0; background: rgb(255 252 240 / .8); opacity: 0; }
 .hl-bolt { top: 0; filter: drop-shadow(0 0 4px rgb(255 250 220 / .9)); }
 .hl-bolt path { fill: none; stroke: #fffbea; stroke-width: 2; stroke-linejoin: round; }
+/* stars that twinkle */
+.hill-live > .hl-tw { top: 0; height: 0; opacity: var(--hs-stars, 0); }
+.hl-tw i { position: absolute; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: #f4f6ff; box-shadow: 0 0 4px 1px rgb(220 230 255 / .55); opacity: .15; }
+/* animals: each moved by one animation, its drawing placed on that point (live.js); wings and wriggles are transforms */
+.hl-life > .hl-a { right: auto; will-change: transform; }
+.hl-a > svg { position: absolute; overflow: visible; }
+.hl-bird path { fill: none; stroke: var(--hl-bird); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.hl-bat svg { fill: #0c0a12; stroke: rgb(190 200 235 / .28); stroke-width: .5; }
+.hl-fly .body { fill: #3a2a1c; }
+.hl-lady .shell { fill: #c9321f; } .hl-lady .spots, .hl-lady .head { fill: #1b1410; }
+.hl-lady .line { stroke: #1b1410; stroke-width: .5; }
+.hl-lady .legs { fill: none; stroke: #1b1410; stroke-width: .7; stroke-linecap: round; }
+.hl-snail .foot { fill: #cdb99a; } .hl-snail .eye { fill: #4a3a2a; }
+.hl-snail .stalk { fill: none; stroke: #b9a383; stroke-width: .9; stroke-linecap: round; }
+.hl-snail .shell { fill: #a0703f; stroke: #6d4625; stroke-width: .7; }
+.hl-snail .spiral { fill: none; stroke: #6d4625; stroke-width: .8; stroke-linecap: round; }
+.hl-worm .body { fill: none; stroke: #c48676; stroke-width: 3.4; stroke-linecap: round; }
+.hl-ffly i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle, rgb(244 255 160) 0 1.6px, rgb(214 255 90 / .55) 2.6px, rgb(200 255 80 / 0) 7px); }
+.hl-leaf .rib { stroke: rgb(60 40 10 / .45); stroke-width: .6; }
+:root[data-theme=dark] .hl-lady, :root[data-theme=dark] .hl-snail, :root[data-theme=dark] .hl-worm, :root[data-theme=dark] .hl-leaf { filter: brightness(.8) saturate(.9); }
 /* sky: these are a clear afternoon; live.js sets the --hs-* colours for the hour and the weather */
 .sky-a { stop-color: var(--hs-a, #eee4cf); } .sky-m { stop-color: var(--hs-m, #f2dfbd); } .sky-b { stop-color: var(--hs-b, #f5d9ab); }
 .sun-a { stop-color: var(--hs-sun-a, #fff3d2); stop-opacity: .95; } .sun-b { stop-color: var(--hs-sun-b, #ffd893); stop-opacity: .42; }
