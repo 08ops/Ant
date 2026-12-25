@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, buddy, planner, plantext, weather
+from . import ai, buddy, planner, plantext, scene, weather
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -415,6 +415,8 @@ def build_state(db):
     # never send the key itself to the page: only whether there is one, and its last 4 characters
     st["ai"] = {"configured": bool(key), "source": source, "key_hint": key[-4:] if key else "",
                 "model": model, "models": ai.MODELS}
+    for g in st["goals"]:      # models can be large: the 3D tab fetches its own
+        g["has_scene"] = bool(g.pop("scene", ""))
     place = _json_setting(db, "weather_place")
     st["weather"] = {"place": place["label"] if place else ""}
     return st
@@ -619,6 +621,45 @@ def suggest(db, body, gid):
 def parse_plan(db, body):
     """Read a plan pasted from Claude (or anywhere) into steps and tasks, for a preview. Saves nothing."""
     return {"plan": plantext.parse_plan(_s(body, "text", 40000))}
+
+
+def _scene_steps(db, gid):
+    return [m["id"] for m in db.q("SELECT id FROM milestones WHERE goal_id=? ORDER BY position, id", (gid,))]
+
+
+def _scene(db, gid, text):
+    try:
+        return scene.parse(text, _scene_steps(db, gid))
+    except scene.SceneError as e:
+        raise ApiError(str(e))
+
+
+@route("POST", r"/api/goals/(\d+)/scene/parse")
+def parse_scene(db, body, gid):
+    """Read a 3D model pasted from Claude, for the live preview. Saves nothing."""
+    _get(db, "goals", gid)
+    model, warnings = _scene(db, gid, _s(body, "text", scene.MAX_TEXT + 1))
+    return {"scene": model, "warnings": warnings, "state": None}
+
+
+@route("GET", r"/api/goals/(\d+)/scene")
+def get_scene(db, body, gid):
+    g = _get(db, "goals", gid)
+    return {"scene": json.loads(g["scene"]) if g["scene"] else None, "at": g["scene_at"], "state": None}
+
+
+@route("POST", r"/api/goals/(\d+)/scene")
+def save_scene(db, body, gid):
+    """Save the goal's 3D model from Claude's answer or the edited JSON; empty text removes it."""
+    _get(db, "goals", gid)
+    text = _s(body, "text", scene.MAX_TEXT + 1)
+    if not text:
+        db.run("UPDATE goals SET scene='', scene_at=NULL WHERE id=?", (gid,))
+        return {"scene": None}
+    model, warnings = _scene(db, gid, text)
+    db.run("UPDATE goals SET scene=?, scene_at=? WHERE id=?",
+           (json.dumps(model, ensure_ascii=False, separators=(",", ":")), now_iso(), gid))
+    return {"scene": model, "warnings": warnings}
 
 
 def _entry_context(db, g, mid, tid, body):

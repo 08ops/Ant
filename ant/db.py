@@ -133,6 +133,8 @@ class DB:
         ("goals", "story", "story TEXT NOT NULL DEFAULT ''"),              # the compiled write-up (markdown)
         ("goals", "story_at", "story_at TEXT"),                            # when the story was last compiled or edited
         ("tasks", "planned_for", "planned_for TEXT"),                      # the day it went on Today; still open after = carried over
+        ("goals", "scene", "scene TEXT NOT NULL DEFAULT ''"),              # the 3D model of the project (JSON, see ant/scene.py)
+        ("goals", "scene_at", "scene_at TEXT"),                            # when the model was last saved
     )
 
     @property
