@@ -12,6 +12,14 @@ A personal tracker for what you're learning and building, made for documenting t
 4. **Compile the story.** A goal's **Story** tab has AI read the whole journal (steps, entries and
    photos) and write it up as one formatted document, shown right there. Edit it, compile it again
    as you go, or download it as a single HTML file (photos included) to share.
+5. **See it in 3D.** A project's **3D** tab holds a model of what you're building. Ant copies a
+   prompt with your steps and journal; paste it into Claude, paste the answer back, and a live
+   preview shows the model before you save it. Turn it, zoom, click a part to read what it does,
+   follow **How it works** (each stop frames the parts it's about), step through **Build** (each
+   step adds its parts, linked to your path and the journal entries for it), pull it apart, or
+   press play to see power, signals and water flow along the wires and pipes. The model is plain
+   JSON, editable in the app; **Update with Claude** sends the current model along with your
+   latest journal. Other goals can have one too, from the goal's menu.
 
 **Colony** is the home page: your goals drawn as an anthill. Each goal is a tunnel and each step a
 room: finished rooms hold stores, the room you're on glows, and the faint outlines are still to dig.
@@ -119,10 +127,12 @@ Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
 - `main.py`: server and desktop window
 - `skills/ant-plan/`: the Claude Code skill that plans a goal into Ant (`scripts/ant.py` talks to Ant)
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
-  reading pasted plans (`plantext.py`), Gemini (`ai.py`), sample data (`sample.py`)
+  reading pasted plans (`plantext.py`), reading 3D models (`scene.py`), Gemini (`ai.py`), sample data (`sample.py`)
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;
   `ant/weather.py`: the weather over the colony (Open-Meteo)
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
-  over it (`live.js`), the first-run guide (`tour.js`),
+  over it (`live.js`), the 3D model viewer (`view3d.js`, loaded only on the 3D tab), the first-run guide (`tour.js`),
   the reminder ant (`buddy.js`), styles (`style.css`). `web/buddy/` holds the desktop ant's frames,
-  rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing)
+  rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing).
+  `web/vendor/three.js` is [three.js](https://threejs.org) r188 (MIT) with its OrbitControls and
+  RoomEnvironment, bundled into one file with esbuild

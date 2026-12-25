@@ -4,7 +4,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const push = (map, k, v) => { const a = map.get(k); a ? a.push(v) : map.set(k, [v]); };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const TABS = ['path', 'journal', 'story', 'resources'];
+const TABS = ['path', 'journal', 'story', '3d', 'resources'];
 // links saved before renames
 const OLD_TABS = { steps: 'path', tunnel: 'path', plan: 'path', log: 'journal', history: 'journal' };
 // entries Ant writes by itself (start, side project, step done, finish, plan)
@@ -192,6 +192,7 @@ const ICON = {
   guide: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 15V2M8 3h4.6l1.6 1.8-1.6 1.8H8M8 8.2H3.4L1.8 10l1.6 1.8H8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   gear: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   next: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  cube: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9zM2.6 5L8 8l5.4-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   camera: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2 5.2h2.6L5.8 3.4h4.4l1.2 1.8H14v7.6H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   pen: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.5 13.5h11M4 10.5l7-7 2 2-7 7H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   journal: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3.5 2h8.2a1 1 0 011 1v10a1 1 0 01-1 1H3.5zM3.5 2v12M6 5.2h4.4M6 7.8h4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -277,6 +278,7 @@ function render() {
   const view = S.route.view;
   main.innerHTML = `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
   mountHill();
+  mount3d();
   main.scrollTop = y;
   document.title = view === 'goal' ? `${goalOf(S.route.id).title} · Ant` : view === 'today' ? 'Today · Ant' : 'Ant';
 }
@@ -604,6 +606,8 @@ function renderGoal(g) {
   const menu = [];
   if (open) menu.push(item('plan', ICON.spark, chambersOf(g.id).length ? 'Add more steps' : 'Plan steps'));
   if (open && !parent) menu.push(item('branch', ICON.side, 'Start a side project'));
+  const has3d = g.kind === 'project' || g.has_scene || tab === '3d';
+  if (!has3d) menu.push(`<a class="menu-i" role="menuitem" tabindex="0" data-href="#/g/${g.id}/3d">${ICON.cube}3D model</a>`);
   menu.push(item('edit-goal', ICON.edit, 'Edit goal'));
   if (open && !parent) menu.push(item('finish-goal', ICON.check, 'Mark goal finished'));
   if (!open && g.status !== 'merged') menu.push(item('reopen-goal', ICON.back, 'Reopen goal'));
@@ -612,9 +616,9 @@ function renderGoal(g) {
   const nDoc = S.st.commits.filter(c => ids.has(c.goal_id) && c.doc).length;
   const nRes = (S.I.resBy.get(g.id) || []).length;
   const n = k => (k ? ` <span class="tab-n">${k}</span>` : '');
-  const tabs = [['path', 'Path'], ['journal', `Journal${n(nDoc)}`], ['story', 'Story'], ['resources', `Resources${n(nRes)}`]];
+  const tabs = [['path', 'Path'], ['journal', `Journal${n(nDoc)}`], ['story', 'Story'], ...(has3d ? [['3d', '3D']] : []), ['resources', `Resources${n(nRes)}`]];
   const state = { paused: 'Paused', done: 'Finished', merged: 'Finished', archived: 'Archived' }[g.status];
-  const body = { journal: renderJournal, story: renderStory, resources: renderResources }[tab] || renderPath;
+  const body = { journal: renderJournal, story: renderStory, '3d': render3d, resources: renderResources }[tab] || renderPath;
   return `
     ${parent ? `<div class="banner"><span>Side project of <a role="link" tabindex="0" data-href="#/g/${parent.id}">${esc(parent.title)}</a>${g.status === 'merged' ? `, finished ${fmtDate(g.finished_at)}` : ''}</span>
       <span class="banner-act"><a class="btn sm" role="link" tabindex="0" data-href="#/g/${parent.id}">${ICON.back} Back</a>${open ? `<button class="btn sm primary" data-act="merge" data-id="${g.id}">${ICON.check} Finish & go back</button>` : ''}</span></div>` : ''}
@@ -957,6 +961,199 @@ function renderStory(g) {
         <p class="doc-meta">${meta.map(esc).join('<i>·</i>')}</p></header>
       <div class="doc-body">${md(body, { photo: photoFig })}</div>
     </article>`;
+}
+
+// ---------------------------------------------------------------- 3D model
+
+function render3d(g) {
+  if (!g.has_scene) {
+    const n = journalEntries(g).filter(c => c.kind !== 'plan' && c.doc).length, ms = chambersOf(g.id).length;
+    const what = [ms ? plural(ms, 'step') : '', n ? entriesWord(n) : ''].filter(Boolean).join(' · ');
+    return `<section class="story-start v3d-start">
+        <span class="ss-icon">${ICON.cube}</span>
+        <h2>See it in 3D</h2>
+        ${what ? `<p class="ss-what">${what}</p>` : ''}
+        <div class="row"><button class="btn primary big" data-act="scene-claude" data-id="${g.id}">${ICON.copy} Make it with Claude</button></div>
+      </section>`;
+  }
+  return `<div class="v3d-slot" data-v3d="${g.id}"></div>`;
+}
+
+// the viewer lives outside the page's HTML, so a re-render moves it into the new page instead of starting it again
+let V3 = null;
+const view3d = () => import('./view3d.js');
+
+function v3ctx(g) {
+  return {
+    ms: id => { const m = S.I.ms.get(id); return m && m.goal_id === g.id ? { title: m.title, done: m.status === 'done' } : null; },
+    entries: id => S.st.commits.filter(c => c.milestone_id === id && c.doc).slice(0, 3).map(c => ({
+      id: c.id, when: fmtDate(c.created_at), text: (c.message || '').slice(0, 90), photo: c.photos[0] ? `/photos/${c.photos[0].file}` : '',
+    })),
+  };
+}
+
+async function mount3d() {
+  const slot = $('[data-v3d]');
+  if (!slot) { if (V3) { if (V3.view) V3.view.dispose(); V3 = null; } return; }
+  const g = goalOf(+slot.dataset.v3d);
+  if (V3 && (V3.gid !== g.id || V3.at !== g.scene_at)) { if (V3.view) V3.view.dispose(); V3 = null; }
+  if (V3) { slot.appendChild(V3.host); if (V3.view) V3.view.setContext(v3ctx(g)); return; }
+  const host = document.createElement('div');
+  host.className = 'v3d-host';
+  host.innerHTML = `<div class="v3d-loading">${ICON.cube}</div>`;
+  slot.appendChild(host);
+  const mine = V3 = { gid: g.id, at: g.scene_at, host, view: null, model: null };
+  try {
+    const [mod, data] = await Promise.all([view3d(), api('GET', `/api/goals/${g.id}/scene`)]);
+    if (V3 !== mine || !data.scene) return;
+    mine.model = data.scene;
+    host.innerHTML = '';
+    const foot = `<button class="link" data-act="scene-claude" data-id="${g.id}">${ICON.copy} Update with Claude</button>
+      <button class="link" data-act="scene-edit" data-id="${g.id}">${ICON.edit} Edit</button>`;
+    mine.view = mod.create(host, data.scene, { accent: g.color, foot, ctx: v3ctx(goalOf(g.id)), onEntry: () => go(`#/g/${g.id}/journal`) });
+  } catch (ex) {
+    if (V3 === mine) host.innerHTML = `<p class="form-err">${esc(ex.message)}</p>`;
+  }
+}
+
+async function sceneOf(g) {
+  if (!g.has_scene) return null;
+  if (V3 && V3.gid === g.id && V3.at === g.scene_at && V3.model) return V3.model;
+  return (await api('GET', `/api/goals/${g.id}/scene`)).scene;
+}
+
+// the model as JSON for people and for Claude: Ant's step ids become step numbers, short lists stay on one line
+function sceneText(g, m) {
+  const ms = chambersOf(g.id).map(x => x.id);
+  const out = { title: m.title, summary: m.summary, parts: m.parts,
+    steps: m.steps.map(({ ms: id, ...st }) => (ms.includes(id) ? { ...st, ant: ms.indexOf(id) + 1 } : st)), how: m.how };
+  return JSON.stringify(out, null, 2)
+    .replace(/\[[^\[\]{}]*\]/g, a => a.replace(/\s+/g, ' ').replace('[ ', '[').replace(' ]', ']'))
+    .replace(/\[(\s*\[[^\[\]{}]*\],?)+\s*\]/g, a => a.replace(/\s+/g, ' ').replace('[ ', '[').replace(' ]', ']'))
+    .replace(/\{\n\s+("id": [^\n]+)\n((?:\s+"[^"]+": [^\n]+\n)+?)\s+\}/g, (a, first, rest) => (a.length < 240 ? `{ ${first} ${rest.trim().replace(/\n\s+/g, ' ')} }` : a));
+}
+
+const SCENE_EXAMPLE = `{
+  "title": "Night light",
+  "summary": "A light sensor tells an Arduino when the room is dark, and it turns on an LED.",
+  "parts": [
+    {"id": "base", "name": "Base", "shape": "plate", "size": [120, 4, 80], "at": [0, 2, 0], "color": "#d4b48a", "material": "wood"},
+    {"id": "uno", "name": "Arduino Uno", "shape": "board", "size": [69, 1.6, 53], "at": [-20, 0, 0], "on": "base", "color": "#1f5f9e", "about": "Reads the sensor and switches the LED."},
+    {"id": "ldr", "name": "Light sensor (LDR)", "shape": "cylinder", "size": [5, 2, 5], "at": [40, 0, -20], "on": "base", "color": "#c0392b", "about": "Its resistance rises in the dark."},
+    {"id": "led", "name": "Warm white LED", "shape": "led", "at": [40, 0, 20], "on": "base", "color": "#ffd27a", "glow": true},
+    {"id": "w1", "name": "Sensor reading", "shape": "wire", "from": "ldr", "to": "uno:A0", "flow": "data"},
+    {"id": "w2", "name": "LED control", "shape": "wire", "from": "uno:D9", "to": "led", "flow": "signal"}
+  ],
+  "steps": [
+    {"title": "Mount the board", "add": ["base", "uno"], "say": "Screw the Uno to the base with two M3 standoffs.", "ant": 1},
+    {"title": "Wire the sensor and LED", "add": ["ldr", "led", "w1", "w2"], "say": "The LDR goes to A0 with a 10 kΩ resistor to ground.", "ant": 2}
+  ],
+  "how": [
+    {"title": "Sensing the dark", "focus": ["ldr", "w1", "uno"], "say": "The Uno reads the LDR's voltage on A0 ten times a second."},
+    {"title": "Lighting up", "focus": ["uno", "w2", "led"], "say": "Below the dark mark it fades the LED up on pin D9."}
+  ]
+}`;
+
+function scenePrompt(g, model) {
+  const ms = chambersOf(g.id);
+  const steps = ms.map((m, i) => {
+    const ts = tasksOfMs(m.id).map(t => t.title).slice(0, 12);
+    return `${i + 1}. ${m.title}${m.status === 'done' ? ' (done)' : ''}${ts.length ? `\n   Tasks: ${ts.join('; ')}` : ''}`;
+  });
+  const entries = journalEntries(g).filter(c => !AUTO_KINDS.includes(c.kind) && (c.body || c.raw || c.message)).slice(0, 40).reverse().map(c => {
+    const m = c.milestone_id ? S.I.ms.get(c.milestone_id) : null;
+    const n = m ? ms.indexOf(m) + 1 : 0;
+    const text = [c.message, (c.body || c.raw || '').replace(/\s+/g, ' ').trim().slice(0, 400)].filter(Boolean).join(': ');
+    return `- ${fmtDate(c.created_at)}${n ? `, step ${n}` : ''}: ${text}`;
+  });
+  return lines([
+    'Make a 3D model of my project for Ant, the app I plan and track it in. Ant draws the model from JSON you write: every part is clickable, and the model comes with a walk-through of how it works and the steps to build it.',
+    '',
+    `Project: ${g.title}`,
+    g.why ? `Why: ${g.why}` : null,
+    g.brief ? `About it: ${g.brief.replace(/\s+/g, ' ').slice(0, 1500)}` : null,
+    steps.length ? `\nMy steps in Ant (use these numbers for "ant"):\n${steps.join('\n')}` : null,
+    entries.length ? `\nWhat my journal says I actually did (oldest first):\n${entries.join('\n')}` : null,
+    model ? `\nThis is the model as it stands. Keep the ids of parts that are still right, change what my journal shows is different, and add what is new:\n\`\`\`json\n${sceneText(g, model)}\n\`\`\`` : null,
+    '',
+    'How to build the model:',
+    '- Model the finished project as it really looks, with real sizes in millimetres and real names (ESP32 DevKit, 220 Ω resistor, 18 mm plywood). Leave out screws and tiny details unless they matter.',
+    '- x runs to the right, y up, z toward the viewer; the ground is y = 0.',
+    '- "size" is [width (x), height (y), depth (z)]; round shapes take [diameter, height]; a wheel takes [diameter, width] with its axle along x.',
+    '- "at" is the centre of the part. "on": "<id>" rests it on top of that part (its y is then worked out for you; x and z still place it).',
+    '- "rot" turns a part in degrees around x, y and z: [0, 0, 90] lays a cylinder on its side; [10, 0, 0] tips its front edge down, as on a roof.',
+    '- Rest things on each other with "on" wherever you can. A part without "on" needs its real height above the ground, counting everything under it.',
+    '- Connect electrical parts with wires: {"shape": "wire", "from": "esp:GPIO4", "to": "relay:IN", "flow": "signal"}. Ant routes them; the text after ":" names the pin. Give "path": [[x, y, z], ...] only when the route matters (and for rods, which always need one).',
+    '- "flow" sends pulses along a wire or rod: power, ground, data, signal, fluid, air or heat. "spin" turns motors, wheels and propellers (revolutions per minute).',
+    '- "about": one or two plain sentences on what the part does or what to watch out for.',
+    '- "steps": the order to build it in, each adding parts by id; every part belongs to one step. "ant" is the number of my step it belongs to.',
+    '- "how": 3 to 6 short stops that explain how it works, each with the parts it is about in "focus". Follow the power and the signals; for a physical build, the loads, joints and moving parts.',
+    '',
+    'Shapes:',
+    '- Any build: box, plate, case (open-top box, "wall" sets its thickness), cylinder, tube (hollow), sphere, cone, wedge (a roof or ramp), ring, rod (straight pieces through "path", "size": [diameter]).',
+    '- Electronics: board (any PCB or module), chip, led, resistor, capacitor, button, screen, battery, breadboard, motor, wire ("size": [diameter]).',
+    '- Moving parts: wheel, propeller ("blades": 2 to 6).',
+    'Each part may also have "color" (#hex or a name), "material" (metal, wood, plastic, glass or rubber), "opacity" (0.1 to 1, for see-through cases), "label" (a short tag), and "glow": true (a lit LED or screen).',
+    '',
+    `Keep it between 10 and 150 parts. Reply with only the JSON, in one \`\`\`json block, shaped like this example (which is a different project):`,
+    '```json',
+    SCENE_EXAMPLE,
+    '```',
+  ]);
+}
+
+async function sceneModal(g, mode) {
+  const claude = mode === 'claude';
+  const model = await sceneOf(g).catch(() => null);
+  const P = { view: null, seq: 0, t: 0 };
+  openModal(`<form class="mform v3d-form" data-form="modal" novalidate>
+      <h2>${claude ? (g.has_scene ? 'Update the model with Claude' : 'Make the model with Claude') : 'Edit the model'}</h2>
+      <div class="v3d-split">
+        <div class="v3d-side">
+          ${claude ? `<div class="row"><button type="button" class="btn" data-act="scene-copy" data-id="${g.id}">${ICON.copy} Copy the prompt</button><span class="paste-hint"></span></div>` : ''}
+          <label class="field"><span class="lbl">${claude ? "Claude's answer" : 'Model'}</span>
+            <textarea name="scene" class="mono-ish" spellcheck="false" placeholder="${claude ? "Paste Claude's answer" : ''}">${claude || !model ? '' : esc(sceneText(g, model))}</textarea></label>
+          <p class="v3d-note" hidden></p>
+          <p class="form-err" hidden></p>
+        </div>
+        <div class="v3d-preview"><div class="v3d-empty">${ICON.cube}</div></div>
+      </div>
+      <div class="modal-actions">${!claude && g.has_scene ? `<button type="button" class="btn danger" data-act="scene-clear" data-id="${g.id}">Remove the model</button>` : ''}
+        <span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+    </form>`, {
+    wide: true, cls: 'xwide',
+    onMount: root => {
+      const ta = root.querySelector('textarea'), note = root.querySelector('.v3d-note'), box = root.querySelector('.v3d-preview');
+      const show = async () => {
+        const text = ta.value.trim(), seq = ++P.seq;
+        if (!text) { note.hidden = true; return; }
+        try {
+          const [mod, r] = await Promise.all([view3d(), api('POST', `/api/goals/${g.id}/scene/parse`, { text })]);
+          if (seq !== P.seq || !box.isConnected) return;
+          const n = r.scene.parts.length;
+          note.className = 'v3d-note';
+          note.textContent = [`${plural(n, 'part')} · ${plural(r.scene.steps.length, 'step')}`, ...r.warnings].join(' · ');
+          note.hidden = false;
+          if (P.view) P.view.update(r.scene);
+          else { box.innerHTML = ''; P.view = mod.create(box, r.scene, { compact: true, accent: g.color }); }
+        } catch (ex) {
+          if (seq !== P.seq || !box.isConnected) return;
+          note.className = 'v3d-note err'; note.textContent = ex.message; note.hidden = false;
+        }
+      };
+      ta.addEventListener('input', () => { clearTimeout(P.t); P.t = setTimeout(show, 350); });
+      if (claude) root.querySelector('.paste-hint').innerHTML = '<b>Prompt copied</b>';
+      if (ta.value) show();
+    },
+    onClose: () => { clearTimeout(P.t); P.seq++; if (P.view) P.view.dispose(); },
+    onSubmit: async v => {
+      if (!v.scene.trim()) throw new Error(claude ? "Paste Claude's answer first." : 'The model is empty. Use Remove the model to take it away.');
+      const r = await api('POST', `/api/goals/${g.id}/scene`, { text: v.scene });
+      if (P.view) { P.view.dispose(); P.view = null; }
+      toast(r.warnings && r.warnings.length ? `Model saved: ${r.warnings[0]}` : 'Model saved');
+    },
+  });
+  S.modal.v3p = P;
 }
 
 // ---------------------------------------------------------------- settings
@@ -1828,6 +2025,21 @@ const ACT = {
   },
   'story-edit': d => storyModal(goalOf(d.id), 'edit'),
   'story-claude': d => storyModal(goalOf(d.id), 'claude'),
+  'scene-claude': async d => {
+    const g = goalOf(d.id);
+    const model = await sceneOf(g).catch(() => null);
+    await copyText(scenePrompt(g, model));
+    sceneModal(g, 'claude');
+  },
+  'scene-copy': async d => {
+    const g = goalOf(d.id);
+    await copyText(scenePrompt(g, await sceneOf(g).catch(() => null)));
+    const h = $('#modal-root .paste-hint');
+    if (h) h.innerHTML = '<b>Prompt copied</b>';
+  },
+  'scene-edit': d => sceneModal(goalOf(d.id), 'edit'),
+  'scene-clear': d => (S.modal && S.modal.v3p && S.modal.v3p.view && (S.modal.v3p.view.dispose(), S.modal.v3p.view = null), confirmModal('Remove this model?', 'The 3D model is deleted. Your steps and journal stay as they are, and Claude can make a new one any time.',
+    'Remove it', () => api('POST', `/api/goals/${d.id}/scene`, { text: '' }).then(() => toast('Model removed')))),
   'story-copy': async d => { await copyText(storyPrompt(goalOf(d.id))); toast('Prompt copied'); },
   'story-clear': d => confirmModal('Clear this story?', 'The compiled write-up is removed. Your journal stays as it is, and you can compile it again any time.',
     'Clear it', () => api('PATCH', `/api/goals/${d.id}`, { story: '' }).then(() => toast('Cleared'))),
