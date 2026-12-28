@@ -62,6 +62,14 @@ if ((await wrangler("whoami", { quiet: true })).out.match(/not authenticated|wra
 console.log("\nPutting the relay on Cloudflare…");
 const deployed = await wrangler("deploy");
 const url = (deployed.out.match(/https:\/\/ant-relay\.[a-z0-9-]+\.workers\.dev/i) || [])[0];
+// a new account has no workers.dev name yet, and Wrangler only asks for one in a terminal it can prompt in
+if (deployed.code !== 0 && /register a workers\.dev subdomain/i.test(deployed.out)) {
+  const page = (deployed.out.match(/https:\/\/dash\.cloudflare\.com\/[a-z0-9]+\/workers\/onboarding/i) || ["https://dash.cloudflare.com"])[0];
+  stop(`Your Cloudflare account needs a workers.dev name first (the relay's address will be ant-relay.<name>.workers.dev).\nPick one here, then run this again:\n  ${page}`);
+}
+if (deployed.code !== 0 && /verify your email address/i.test(deployed.out)) {
+  stop("Cloudflare runs Workers only once your account's email address is verified. Click the link in the email\nCloudflare sent you (or resend it from your profile at https://dash.cloudflare.com/profile), then run this again.");
+}
 if (deployed.code !== 0 || !url) stop("The relay wasn't deployed (see above).");
 
 console.log("\nGiving it a new secret…");
