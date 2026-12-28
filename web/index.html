@@ -2,16 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ant</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ant">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f1e8d6">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="offline" role="status" hidden></div>
 <div id="app">
   <aside id="side" aria-label="Goals"></aside>
   <main id="main"><div class="boot">Waking the colony…</div></main>
 </div>
+<nav id="tabbar" aria-label="Sections"></nav>
 <div id="modal-root"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="xp-pop" aria-hidden="true"></div>

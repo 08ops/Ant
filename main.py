@@ -347,6 +347,7 @@ def main():
     mimetypes.add_type("text/css", ".css")
     mimetypes.add_type("image/svg+xml", ".svg")
     mimetypes.add_type("image/webp", ".webp")
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
     Handler.db = DB(args.db)
 
     server = None

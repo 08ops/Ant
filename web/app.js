@@ -5,6 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const push = (map, k, v) => { const a = map.get(k); a ? a.push(v) : map.set(k, [v]); };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);   // the Ant window on the PC, not a phone
+const PHONE = matchMedia('(max-width: 760px)');                          // the phone layout: a tab bar, no sidebar
 const TABS = ['path', 'journal', 'story', '3d', 'resources'];
 // links saved before renames
 const OLD_TABS = { steps: 'path', tunnel: 'path', plan: 'path', log: 'journal', history: 'journal' };
@@ -95,11 +96,18 @@ function md(text, o = {}) {
 // ------------------------------------------------------------------ data
 
 async function api(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Ant': '1' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Ant': '1' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error(LOCAL ? "Can't reach Ant's server" : "Can't reach Ant on your PC");
+  }
+  // on a phone, the service worker hands back the last state it kept when the PC can't be reached
+  if (path === '/api/state') S.offline = res.headers.get('X-Ant-Offline') ? (Date.parse(res.headers.get('X-Ant-Offline')) || Date.now()) : 0;
   let data;
   try { data = await res.json(); } catch { data = { error: `Server error (${res.status})` }; }
   if (res.status === 401 && data.pair) {
@@ -162,6 +170,7 @@ function openGoals() {
 function parseRoute() {
   const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
   if (a === 'today') return { view: 'today' };
+  if (a === 'goals') return { view: PHONE.matches ? 'goals' : 'hill' };
   if (a === 'g' && /^\d+$/.test(b || '')) return { view: 'goal', id: +b, tab: TABS.includes(c) ? c : OLD_TABS[c] || 'path' };
   return { view: 'hill' };
 }
@@ -198,6 +207,8 @@ const ICON = {
   gear: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   next: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   cube: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9zM2.6 5L8 8l5.4-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  list: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M6 3.5h8M6 8h8M6 12.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="2.6" cy="3.5" r="1.2" fill="currentColor"/><circle cx="2.6" cy="8" r="1.2" fill="currentColor"/><circle cx="2.6" cy="12.5" r="1.2" fill="currentColor"/></svg>',
+  cloud: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4.6 12.6h6.9a2.9 2.9 0 00.3-5.8 4 4 0 00-7.6-.9A3.4 3.4 0 004.6 12.6zM2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   phone: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="4.2" y="1.6" width="7.6" height="12.8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.1h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   camera: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2 5.2h2.6L5.8 3.4h4.4l1.2 1.8H14v7.6H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   pen: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.5 13.5h11M4 10.5l7-7 2 2-7 7H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
@@ -258,6 +269,8 @@ function applyLook(look) {
   root.dataset.theme = look.theme === 'dark' ? 'dark' : 'light';
   root.style.setProperty('--amber', ACCENTS[look.accent] || ACCENTS.amber);
   root.style.setProperty('--zoom', ((+look.size || 100) / 100).toString());
+  const bar = document.querySelector('meta[name=theme-color]');      // the phone's status bar
+  if (bar) bar.content = look.theme === 'dark' ? '#1b1611' : '#f1e8d6';
   try { localStorage.setItem('ant-look', JSON.stringify(look)); } catch {}
 }
 // apply the last look straight away, so the page doesn't flash the default theme while loading
@@ -281,13 +294,32 @@ function render() {
     enterT = setTimeout(() => main.classList.remove('enter'), 500);
   }
   $('#side').innerHTML = renderSide();
+  $('#tabbar').innerHTML = renderTabbar();
   const view = S.route.view;
-  main.innerHTML = `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
+  document.body.classList.toggle('m-goals', view === 'goals');
+  $('#offline').innerHTML = S.offline ? `${ICON.cloud}<span>Can't reach your PC · Ant as of ${new Date(S.offline).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : '';
+  $('#offline').hidden = !S.offline;
+  main.innerHTML = view === 'goals' ? '' : `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
   mountHill();
   mount3d();
   main.scrollTop = y;
   document.title = view === 'goal' ? `${goalOf(S.route.id).title} · Ant` : view === 'today' ? 'Today · Ant' : 'Ant';
 }
+
+// the phone's tab bar (hidden on the PC, where the sidebar does this)
+function renderTabbar() {
+  const v = S.route.view, open = todayItems().filter(x => !x.done).length;
+  const tab = (hash, icon, label, on, extra = '') => `<a class="tb${on ? ' on' : ''}" role="link" tabindex="0" data-href="${hash}"${on ? ' aria-current="page"' : ''}>${icon}${extra}<span>${label}</span></a>`;
+  return tab('#/hill', ICON.hill, 'Colony', v === 'hill')
+    + tab('#/today', ICON.sun, 'Today', v === 'today', open ? `<i class="tb-n">${open}</i>` : '')
+    + tab('#/goals', ICON.list, 'Goals', v === 'goals' || v === 'goal')
+    + `<button type="button" class="tb" data-act="entry"${v === 'goal' ? ` data-goal="${S.route.id}"` : ''}>${ICON.camera}<span>Journal</span></button>`;
+}
+// the window got wider or narrower than a phone: the Goals screen only exists on a phone
+PHONE.addEventListener('change', () => {
+  if (!PHONE.matches && S.route.view === 'goals') location.hash = '#/hill';
+  else render();
+});
 
 // ---------------------------------------------------------------- sidebar
 
@@ -2854,6 +2886,12 @@ function toast(msg, kind, action) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.st && !S.modal) api('GET', '/api/state').catch(() => {});
 });
+
+setInterval(() => { if (S.offline && document.visibilityState === 'visible') api('GET', '/api/state').catch(() => {}); }, 30000);
+addEventListener('online', () => { if (S.offline) api('GET', '/api/state').catch(() => {}); });
+
+// on a phone, keep Ant's pages and the last state so it opens even when the PC can't be reached
+if (!LOCAL && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 api('GET', '/api/state').catch(err => {
   if (err.pair) return;

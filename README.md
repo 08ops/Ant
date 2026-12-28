@@ -135,8 +135,11 @@ between your own devices. Ant and your data stay on the PC; nothing is put on a 
 
 Only devices paired this way get in, and only through your tailnet; Ant itself still listens only on
 this computer. A code lasts 10 minutes and five wrong tries end it. Each paired phone is listed in the
-same window, where **Remove** shuts it out and **Stop sharing** turns phone access off. The PC has to be
-on, with Ant running, for the phone to reach it.
+same window, where **Remove** shuts it out and **Stop sharing** turns phone access off.
+
+On the phone, Ant has tabs along the bottom (Colony, Today, Goals, Journal), and Journal can take
+photos with the camera. The PC has to be on, with Ant running, for changes to reach it; when it can't
+be reached, the phone still opens Ant as it last saw it and says so.
 
 ## Layout
 
@@ -149,7 +152,8 @@ on, with Ant running, for the phone to reach it.
   Tailscale and pairing
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
   over it (`live.js`), the 3D model viewer (`view3d.js`, loaded only on the 3D tab), the first-run guide (`tour.js`),
-  the reminder ant (`buddy.js`), styles (`style.css`). `web/buddy/` holds the desktop ant's frames,
+  the reminder ant (`buddy.js`), styles (`style.css`), and for the phone the service worker (`sw.js`),
+  `manifest.webmanifest` and `icons/` (rendered from `icons/icon.svg` by `node tools/app_icons.mjs`). `web/buddy/` holds the desktop ant's frames,
   rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing).
   `web/vendor/three.js` is [three.js](https://threejs.org) r188 (MIT) with its OrbitControls and
   RoomEnvironment, bundled into one file with esbuild; `web/vendor/qrcode.js` is
