@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, buddy, planner, plantext, scene, weather
+from . import ai, buddy, planner, plantext, remote, scene, weather
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -419,6 +419,7 @@ def build_state(db):
         g["has_scene"] = bool(g.pop("scene", ""))
     place = _json_setting(db, "weather_place")
     st["weather"] = {"place": place["label"] if place else ""}
+    st["phone"] = {"on": remote.enabled(db), "paired": len(remote.devices(db))}
     return st
 
 
@@ -868,15 +869,87 @@ def save_weather_place(db, body):
 
 # the ant who reminds you ----------------------------------------------------------
 
-@route("GET", r"/api/buddy")
-def get_buddy(db, body):
-    """What the ant in the page should say now (a reminder that's due), and anything the desktop ant handed over."""
+# phone -------------------------------------------------------------------------
+# These are for the Ant window on the PC only (main.py turns away other devices).
+
+def _phone(db, link=""):
+    st = remote.status()        # asks Tailscale: done outside the lock
+    remote.remember_host(db, st)
+    with db.lock:
+        on = remote.enabled(db)
+        devs = remote.public_devices(db)
+    code, until = remote.current_code()
+    return {"on": on, "tailscale": st, "devices": devs, "code": code, "code_until": until, "link": link, "state": None}
+
+
+@route("GET", r"/api/phone", locked=False)
+def get_phone(db, body):
+    return _phone(db)
+
+
+@route("POST", r"/api/phone/code", locked=False)
+def post_phone_code(db, body):
+    remote.new_code()
+    return _phone(db)
+
+
+@route("POST", r"/api/phone/setup", locked=False)
+def post_phone_setup(db, body):
+    """Ask Tailscale to pass this PC's tailnet name to Ant, and let paired phones in."""
+    try:
+        link = remote.share()
+    except remote.RemoteError as e:
+        raise ApiError(str(e))
+    with db.lock:
+        remote.set_enabled(db, True)
+        db.commit()
+    if not remote.current_code()[0]:
+        remote.new_code()
+    return _phone(db, link)
+
+
+@route("POST", r"/api/phone/off", locked=False)
+def post_phone_off(db, body):
+    with db.lock:
+        remote.set_enabled(db, False)
+        db.commit()
+    try:
+        remote.unshare()
+    except remote.RemoteError as e:
+        raise ApiError(str(e))
+    return _phone(db)
+
+
+@route("POST", r"/api/phone/forget", locked=False)
+def post_phone_forget(db, body):
+    with db.lock:
+        try:
+            remote.remove_device(db, _s(body, "id", 20))
+        except remote.RemoteError as e:
+            raise ApiError(str(e))
+        db.commit()
+    return _phone(db)
+
+
+def _due(db, now):
     st = build_state(db)
-    now = datetime.now()
     msg, skip = (None, []) if buddy.snoozed(db, now) else buddy.due(st, buddy.seen_today(db, st["today"]), now)
     if skip:
         buddy.mark_seen(db, st["today"], *skip)
-    return {"say": msg, "do": buddy.take_from_window(db, now), "state": None}
+    return msg
+
+
+@route("GET", r"/api/buddy")
+def get_buddy(db, body):
+    """What the ant in the page should say now (a reminder that's due), and anything the desktop ant handed over."""
+    now = datetime.now()
+    return {"say": _due(db, now), "do": buddy.take_from_window(db, now), "state": None}
+
+
+@route("GET", r"/api/buddy/say")
+def get_buddy_say(db, body):
+    """The same for a phone, which leaves what the desktop ant handed over for the window on the PC."""
+    return {"say": _due(db, datetime.now()), "state": None}
 
 
 @route("POST", r"/api/buddy/seen")

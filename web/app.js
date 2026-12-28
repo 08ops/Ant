@@ -4,6 +4,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const push = (map, k, v) => { const a = map.get(k); a ? a.push(v) : map.set(k, [v]); };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);   // the Ant window on the PC, not a phone
 const TABS = ['path', 'journal', 'story', '3d', 'resources'];
 // links saved before renames
 const OLD_TABS = { steps: 'path', tunnel: 'path', plan: 'path', log: 'journal', history: 'journal' };
@@ -101,6 +102,10 @@ async function api(method, path, body) {
   });
   let data;
   try { data = await res.json(); } catch { data = { error: `Server error (${res.status})` }; }
+  if (res.status === 401 && data.pair) {
+    pairScreen();
+    throw Object.assign(new Error(data.error), { pair: true });
+  }
   if (!res.ok) throw new Error(data.error || res.statusText);
   if (data.state) setState(data.state, method !== 'GET');
   return data;
@@ -133,7 +138,7 @@ function setState(st, changed) {
   applyLook(st.look);
   render();
   if (changed && prev) celebrate(prev, st);
-  if (!prev && st.look.tour !== 'done') setTimeout(() => Tour.start(), 700);   // first time in: show the guide
+  if (!prev && st.look.tour !== 'done' && LOCAL) setTimeout(() => Tour.start(), 700);   // first time in: show the guide
   if (!prev) setTimeout(buddyCheck, 900);
 }
 
@@ -193,6 +198,7 @@ const ICON = {
   gear: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   next: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   cube: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9zM2.6 5L8 8l5.4-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  phone: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="4.2" y="1.6" width="7.6" height="12.8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.1h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   camera: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2 5.2h2.6L5.8 3.4h4.4l1.2 1.8H14v7.6H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   pen: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.5 13.5h11M4 10.5l7-7 2 2-7 7H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   journal: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3.5 2h8.2a1 1 0 011 1v10a1 1 0 01-1 1H3.5zM3.5 2v12M6 5.2h4.4M6 7.8h4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -262,7 +268,7 @@ try { applyLook(JSON.parse(localStorage.getItem('ant-look'))); } catch {}
 let enterT;
 
 function render() {
-  if (!S.st) return;
+  if (!S.st || document.body.classList.contains('pairing')) return;
   if (S.route.view === 'goal' && !goalOf(S.route.id)) { location.hash = '#/hill'; return; }
   const main = $('#main');
   const y = main.scrollTop;
@@ -1183,6 +1189,7 @@ function settingsModal() {
       { name: 'r_afternoon', label: 'Afternoon nudge', type: 'select', value: look.r_afternoon, options: hours(13, 17), half: true },
       { name: 'r_evening', label: 'Evening streak', type: 'select', value: look.r_evening, options: hours(18, 22), half: true },
       { name: 'r_journal', label: 'Journal prompt', type: 'select', value: look.r_journal, options: [['on', 'After each task'], ['off', 'Off']], half: true },
+      ...(LOCAL ? [{ type: 'heading', label: 'Phone' }, { type: 'html', html: phoneRow() }] : []),
       { type: 'heading', label: 'Gemini' },
       { name: 'key', label: 'API key', type: 'password',
         placeholder: ai.configured ? `Saved key ending in ${ai.key_hint}` : 'Paste your key here',
@@ -1219,6 +1226,145 @@ const hours = (a, b) => [['off', 'Off'], ...Array.from({ length: b - a + 1 }, (_
   const h = a + i;
   return [`${String(h).padStart(2, '0')}:00`, `${h > 12 ? h - 12 : h}:00 ${h >= 12 ? 'pm' : 'am'}`];
 })];
+
+// ---------------------------------------------------------------- your phone
+
+// On the PC: let the phone reach Ant through Tailscale, show the address as a QR code, pair with a code.
+let qrLib = null;
+const loadQr = () => qrLib || (qrLib = new Promise((ok, no) => {
+  const el = document.createElement('script');
+  el.src = 'vendor/qrcode.js';
+  el.onload = () => ok(window.qrcode);
+  el.onerror = () => { qrLib = null; no(new Error("Couldn't draw the QR code")); };
+  document.head.appendChild(el);
+}));
+
+// Settings' line about the phone
+function phoneRow() {
+  const p = S.st.phone || {};
+  const now = p.on ? `On · ${p.paired ? plural(p.paired, 'phone') + ' paired' : 'no phone paired yet'}` : '';
+  return `<div class="ph-row">${now ? `<span>${ICON.phone}${now}</span>` : ''}
+    <button type="button" class="btn${p.on ? '' : ' primary'}" data-act="phone">${p.on ? 'Manage' : `${ICON.phone} Set up your phone`}</button></div>`;
+}
+
+function phoneModal() {
+  const P = { data: null, link: '', html: '', timer: 0 };
+  openModal(`<div class="mform phone-m"><h2>Ant on your phone</h2>
+      <div class="ph-body"><p class="ph-wait"><span class="spin" aria-hidden="true"></span>Looking for Tailscale</p></div>
+      <p class="form-err" hidden></p>
+      <div class="modal-actions"><button type="button" class="btn danger" data-act="phone-off" hidden>Stop sharing</button>
+        <span class="spacer"></span><button type="button" class="btn primary" data-act="modal-close">Done</button></div></div>`, {
+    onClose: () => clearTimeout(P.timer),
+  });
+  S.modal.phone = P;
+  loadQr().then(() => phoneDraw(P)).catch(() => {});
+  phoneCall('GET', '/api/phone');
+}
+
+async function phoneCall(method, path, body, btn) {
+  const P = S.modal && S.modal.phone;
+  if (!P) return;
+  const mine = () => S.modal && S.modal.phone === P;
+  clearTimeout(P.timer);
+  const err = $('#modal-root .form-err');
+  try {
+    const d = await api(method, path, body);
+    if (!mine()) return;
+    P.data = d;
+    if (d.link) P.link = d.link;
+    if (d.tailscale.serving) P.link = '';
+    if (err && method !== 'GET') err.hidden = true;
+    phoneDraw(P);
+  } catch (ex) {
+    if (mine() && err) { err.textContent = ex.message; err.hidden = false; }
+  } finally {
+    unbusy(btn);
+    if (mine()) P.timer = setTimeout(() => phoneCall('GET', '/api/phone'), 4000);
+  }
+}
+
+function phoneDraw(P) {
+  const root = $('#modal-root'), box = root.querySelector('.ph-body'), d = P.data;
+  if (!box || !d) return;
+  const t = d.tailscale, ready = d.on && t.serving;
+  root.querySelector('[data-act="phone-off"]').hidden = !ready;
+  const wait = `<p class="ph-wait"><span class="spin" aria-hidden="true"></span>Waiting for Tailscale</p>`;
+  const iphone = '<a data-url="https://apps.apple.com/app/tailscale/id1470499037" role="link" tabindex="0">App Store</a>';
+  let html;
+  if (!t.installed) {
+    html = `<p class="sub">Your phone reaches Ant through Tailscale, a free private network between your own devices. Your goals and journal stay on this PC.</p>
+      <ol class="ph-steps">
+        <li>Install Tailscale on this PC <a data-url="https://tailscale.com/download/windows" role="link" tabindex="0">tailscale.com</a></li>
+        <li>Install Tailscale on your iPhone ${iphone}</li>
+        <li>Sign in to both with the same account</li>
+      </ol>${wait}`;
+  } else if (!t.running || !t.name) {
+    html = `<p class="sub">Open Tailscale on this PC (in the tray, by the clock) and sign in. Sign in on your iPhone with the same account (${iphone}).</p>${wait}`;
+  } else if (!ready) {
+    html = `<p class="sub">This PC is on Tailscale as <b>${esc(t.name.split('.')[0])}</b>. Ant will open to your own devices at <code>https://${esc(t.name)}</code>, never to the internet.</p>
+      ${t.other ? `<p class="ph-note">Tailscale already passes that address to <code>${esc(t.other)}</code>. Ant will take it over.</p>` : ''}
+      ${P.link ? `<p class="ph-note">Your tailnet needs HTTPS turned on, once: <a data-url="${esc(P.link)}" role="link" tabindex="0">turn it on</a>, then press the button again.</p>` : ''}
+      <button type="button" class="btn primary big" data-act="phone-setup">${ICON.phone} Let my phone reach Ant</button>`;
+  } else {
+    const left = Math.max(1, Math.ceil((d.code_until - Date.now() / 1000) / 60));
+    const code = d.code
+      ? `<div class="ph-code" aria-label="Pairing code ${d.code.split('').join(' ')}">${d.code.slice(0, 3)}<span></span>${d.code.slice(3)}</div>
+         <p class="ph-small">Works for ${plural(left, 'more minute')} · <button type="button" class="link" data-act="phone-code">New code</button></p>`
+      : `<button type="button" class="btn" data-act="phone-code">Show a pairing code</button>`;
+    let qr = '';
+    if (window.qrcode) {
+      const q = window.qrcode(0, 'M');
+      q.addData(t.url);
+      q.make();
+      qr = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true, alt: t.url });
+    }
+    html = `<div class="ph-ready">
+        <div class="ph-qr"><div class="ph-qr-img">${qr}</div>
+          <button type="button" class="link ph-url" data-act="ctx-copy" data-text="${esc(t.url)}" data-tip="Copy">${esc(t.name)}${ICON.copy}</button></div>
+        <ol class="ph-steps">
+          <li>Turn on Tailscale on your iPhone</li>
+          <li>Scan this with the Camera, open it in Safari</li>
+          <li>Tap Share, then <b>Add to Home Screen</b></li>
+          <li>Open Ant from your Home Screen and enter${code}</li>
+        </ol></div>
+      ${d.devices.length ? `<h3 class="f-head">Paired</h3><ul class="ph-devs">${d.devices.map(v => `<li>${ICON.phone}<b>${esc(v.name)}</b>
+          <span class="ph-small">since ${fmtDate(v.created.slice(0, 10))}${v.seen ? ` · ${seenAgo(v.seen)}` : ''}</span>
+          <button type="button" class="link danger" data-act="phone-forget" data-id="${esc(v.id)}">Remove</button></li>`).join('')}</ul>` : ''}`;
+  }
+  if (html === P.html) return;
+  P.html = html;
+  box.innerHTML = html;
+}
+
+function seenAgo(iso) {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 15) return 'here just now';
+  if (min < 90) return `here ${plural(Math.round(min / 15) * 15, 'minute')} ago`;
+  if (min < 60 * 36) return `here ${plural(Math.round(min / 60), 'hour')} ago`;
+  return `here ${fmtDate(iso.slice(0, 10))}`;
+}
+
+// On the phone: the screen it shows until it is paired
+function pairScreen() {
+  if (document.body.classList.contains('pairing')) return;
+  document.body.classList.add('pairing');
+  closeModal();
+  const ios = /iPhone|iPad/.test(navigator.userAgent);
+  // a Home Screen app keeps its own cookies, apart from Safari's: pair inside it
+  const inSafari = ios && navigator.standalone === false && !pairScreen.safari;
+  $('#side').innerHTML = '';
+  $('#main').innerHTML = `<div class="pair-wrap">${inSafari ? `
+    <div class="pair-card">${ICON.ant}<h2>Add Ant to your Home Screen</h2>
+      <p class="sub">Tap Share, then <b>Add to Home Screen</b>. Open Ant from there to pair it.</p>
+      <button type="button" class="link" data-act="pair-here">Pair in Safari instead</button></div>` : `
+    <form class="pair-card" data-form="pair" novalidate>${ICON.ant}<h2>Pair with your PC</h2>
+      <p class="sub">Enter the code from Ant on your PC: Settings, Phone.</p>
+      <input name="code" class="pair-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="Pairing code" autofocus>
+      <p class="form-err" hidden></p>
+      <button type="submit" class="btn primary big block">Pair</button></form>`}</div>`;
+  const inp = $('#main .pair-code');
+  if (inp) inp.focus();
+}
 
 // ---------------------------------------------------------------- the ant who reminds you
 
@@ -1261,7 +1407,7 @@ async function buddyCheck() {
   if (!S.st || buddyBusy || Tour.on) return;
   buddyBusy = true;
   try {
-    const r = await api('GET', '/api/buddy');
+    const r = await api('GET', LOCAL ? '/api/buddy' : '/api/buddy/say');
     if (r.do) buddyDo(r.do);
     const m = r.say;
     if (m && S.st.look.buddy === 'on' && document.hasFocus() && !S.modal && !Buddy.on) {
@@ -1298,6 +1444,7 @@ const fid = name => 'f_' + String(name).replace(/[^\w-]/g, '_');
 
 function field(f) {
   if (f.type === 'heading') return `<h3 class="f-head">${esc(f.label)}</h3>`;
+  if (f.type === 'html') return `<div class="field f-html">${f.html}</div>`;
   if (f.type === 'more') return `<details class="f-more"><summary>${ICON.down}${esc(f.label)}</summary><div class="fields">${f.fields.map(field).join('')}</div></details>`;
   if (f.type === 'slot') return `<div class="f-slot" data-slot="${f.id}">${f.fields.map(field).join('')}</div>`;
   const name = esc(f.name), id = fid(f.name);
@@ -2135,6 +2282,16 @@ const ACT = {
   'open-goal': d => go(`#/g/${d.id}`),
   'open-ms': d => { S.sel[d.goal] = +d.id; go(`#/g/${d.goal}`); },
   settings: () => settingsModal(),
+  phone: () => { if (S.modal) closeModal(); phoneModal(); },
+  'phone-setup': (d, el) => { busy(el, 'Asking Tailscale'); return phoneCall('POST', '/api/phone/setup', null, el); },
+  'phone-code': () => phoneCall('POST', '/api/phone/code'),
+  'phone-off': (d, el) => { busy(el, 'Stopping'); return phoneCall('POST', '/api/phone/off', null, el); },
+  'phone-forget': d => phoneCall('POST', '/api/phone/forget', { id: d.id }),
+  'pair-here': () => {
+    document.body.classList.remove('pairing');
+    pairScreen.safari = true;
+    pairScreen();
+  },
   'add-ms': d => formModal({
     title: 'Add a step',
     fields: [{ name: 'title', label: 'Step', placeholder: 'Chapter 3 · Wire up the sensor', autofocus: true }, { name: 'detail', label: 'Detail (optional)', type: 'textarea', rows: 2 }],
@@ -2241,6 +2398,16 @@ function resModal(r) {
 }
 
 const FORMS = {
+  pair: async (v, form) => {
+    const err = form.querySelector('.form-err');
+    err.hidden = true;
+    try {
+      await api('POST', '/api/phone/pair', { code: v.code });
+    } catch (ex) { err.textContent = cap(ex.message); err.hidden = false; return; }
+    document.body.classList.remove('pairing');
+    $('#main').innerHTML = '<div class="boot">Waking the colony…</div>';
+    await api('GET', '/api/state');
+  },
   'quick-task': async (v, form) => {
     const title = v.title.trim();
     if (!title) { form.querySelector('[name=title]').focus(); return; }
@@ -2689,5 +2856,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 api('GET', '/api/state').catch(err => {
+  if (err.pair) return;
   $('#main').innerHTML = `<div class="empty-card"><h2>Can't reach Ant's server</h2><p>${esc(err.message)}</p><p class="muted">Start it with <code>python main.py</code>.</p></div>`;
 });

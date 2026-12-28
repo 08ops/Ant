@@ -1046,3 +1046,49 @@ a.chip .i { color: var(--c); }
 .v3d-note { margin: 8px 0 0; font-size: 13.5px; color: var(--text-3); }
 .v3d-note.err { color: var(--err-text); }
 @media (max-width: 900px) { .v3d-split { grid-template-columns: 1fr; } .v3d-side textarea { height: 220px; } }
+
+/* ---------------------------------------------------------------- your phone */
+.link.danger { color: var(--danger-text); }
+.link.danger:hover { color: var(--crit); }
+.phone-m .ph-body { margin-top: 10px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.phone-m .ph-body .sub { margin: 0; }
+.ph-wait { display: flex; align-items: center; gap: 10px; color: var(--text-3); margin: 0; }
+.ph-note { margin: 0; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--amber) 14%, var(--surface)); color: var(--text-2); }
+.ph-note a { color: var(--accent-text); cursor: pointer; text-decoration: underline; }
+.ph-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 9px; color: var(--text); }
+.ph-steps li::marker { color: var(--accent-text); font-weight: 700; }
+.ph-steps a { color: var(--accent-text); cursor: pointer; text-decoration: underline; margin-left: 4px; }
+.ph-ready { display: grid; grid-template-columns: 196px 1fr; gap: 22px; align-items: start; width: 100%; }
+.ph-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ph-qr-img { width: 196px; height: 196px; border-radius: 12px; overflow: hidden; background: #fff; border: 1px solid var(--line-2); }
+.ph-qr-img svg { display: block; width: 100%; height: 100%; }
+.ph-url { font: 12.5px var(--mono); color: var(--text-3); max-width: 196px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.ph-url .i { margin-left: 5px; vertical-align: -2px; }
+.ph-code { margin: 8px 0 2px; font: 700 38px/1 var(--mono); letter-spacing: .08em; color: var(--text); display: flex; align-items: center; }
+.ph-code span { width: 14px; }
+.ph-small { margin: 0; color: var(--text-3); font-size: 13.5px; }
+.ph-small .link { font-size: inherit; padding: 0; color: var(--accent-text); }
+.ph-devs { list-style: none; margin: -4px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.ph-devs li { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }
+.ph-devs li .i { color: var(--text-3); }
+.ph-devs li .link { margin-left: auto; font-size: 14px; }
+
+/* the phone, before it is paired */
+body.pairing #side { display: none; }
+body.pairing #app { grid-template-columns: 1fr; }
+.pair-wrap { min-height: 100%; display: grid; place-items: center; padding: 24px 18px; }
+.pair-card { width: min(380px, 100%); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 18px; padding: 30px 24px; box-shadow: var(--shadow-lg); }
+.pair-card .ant-mark { width: 56px; height: 56px; color: var(--accent-text); }
+.pair-card h2 { margin: 0; font-size: 25px; }
+.pair-card .sub { margin: 0; color: var(--text-2); }
+.pair-code { width: 100%; height: 60px; text-align: center; font: 700 30px var(--mono); letter-spacing: .3em; border-radius: 12px;
+  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); }
+.pair-code:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+.pair-card .form-err { margin: 0; }
+.f-html { flex: 1 1 100%; }
+.ph-row { display: flex; align-items: center; gap: 14px; }
+.ph-row > span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.ph-row > span .i { color: var(--good); }
+.pair-code::placeholder { color: var(--text-3); opacity: .4; }
+.ph-steps li > .btn { display: flex; margin-top: 8px; }

@@ -122,6 +122,22 @@ To use it in any folder, copy `skills/ant-plan` into `~/.claude/skills/`. It tal
 `http://localhost:4268` (set `ANT_PORT` to change that), and if Ant isn't running it starts it from the
 Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
 
+## Ant on your phone
+
+Your iPhone reaches Ant on this PC through [Tailscale](https://tailscale.com), a free private network
+between your own devices. Ant and your data stay on the PC; nothing is put on a cloud server.
+
+1. Install Tailscale on the PC and on the iPhone, and sign in to both with the same account.
+2. In Ant, open **Settings**, then **Set up your phone**, and press **Let my phone reach Ant**. The
+   first time, Tailscale may ask you to turn on HTTPS for your tailnet: Ant shows the link.
+3. Scan the QR code with the iPhone's Camera, open it in Safari, tap Share, then **Add to Home Screen**.
+4. Open Ant from the Home Screen and type the 6-digit code shown on the PC.
+
+Only devices paired this way get in, and only through your tailnet; Ant itself still listens only on
+this computer. A code lasts 10 minutes and five wrong tries end it. Each paired phone is listed in the
+same window, where **Remove** shuts it out and **Stop sharing** turns phone access off. The PC has to be
+on, with Ant running, for the phone to reach it.
+
 ## Layout
 
 - `main.py`: server and desktop window
@@ -129,10 +145,12 @@ Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
   reading pasted plans (`plantext.py`), reading 3D models (`scene.py`), Gemini (`ai.py`), sample data (`sample.py`)
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;
-  `ant/weather.py`: the weather over the colony (Open-Meteo)
+  `ant/weather.py`: the weather over the colony (Open-Meteo); `ant/remote.py`: phone access through
+  Tailscale and pairing
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
   over it (`live.js`), the 3D model viewer (`view3d.js`, loaded only on the 3D tab), the first-run guide (`tour.js`),
   the reminder ant (`buddy.js`), styles (`style.css`). `web/buddy/` holds the desktop ant's frames,
   rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing).
   `web/vendor/three.js` is [three.js](https://threejs.org) r188 (MIT) with its OrbitControls and
-  RoomEnvironment, bundled into one file with esbuild
+  RoomEnvironment, bundled into one file with esbuild; `web/vendor/qrcode.js` is
+  [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 (MIT), for the phone's QR code

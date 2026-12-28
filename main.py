@@ -29,6 +29,8 @@ DATA = os.path.join(ROOT, "data")
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 MAX_BODY = 24 * 1024 * 1024          # journal entries carry photos
 PHOTO_NAME = re.compile(r"^/photos/([0-9a-f]{16,40}\.(?:jpg|png|webp))$")
+# a paired phone may load these before it has a token: the page, its pieces, and the pairing call
+OPEN_TO_PHONES = ("/api/phone/pair", "/api/ping")
 
 # Started from the Desktop icon (pythonw) there is no console: keep a log file instead.
 if sys.stdout is None or sys.stderr is None:
@@ -37,7 +39,7 @@ if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stdout or _log
     sys.stderr = sys.stderr or _log
 
-from ant import buddy  # noqa: E402
+from ant import buddy, remote  # noqa: E402
 from ant.api import ApiError, dispatch  # noqa: E402
 from ant.db import DB  # noqa: E402
 
@@ -67,11 +69,44 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self._handle("DELETE")
 
+    def _cookie(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return v
+        return ""
+
+    def _remote(self):
+        """The name a request was sent to, and whether it came from another device (through Tailscale) rather
+        than from this computer. Ant listens only on 127.0.0.1, so other devices reach it only through a proxy."""
+        h = self.headers
+        fwd = (h.get("X-Forwarded-Host") or "").split(",")[0].strip()
+        host = (fwd or h.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        proxied = bool(fwd or h.get("X-Forwarded-For") or h.get("Tailscale-User-Login"))
+        return host, proxied or host not in ALLOWED_HOSTS
+
     def _handle(self, method):
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
-        if host not in ALLOWED_HOSTS:
-            return self._send(403, {"error": "forbidden host"})
+        host, remote_req = self._remote()
         path = urlparse(self.path).path
+        self.extra = []
+        if remote_req:
+            # only your tailnet's names, only once the phone is set up, and only from a paired device
+            with self.db.lock:
+                on = remote.enabled(self.db)
+                mine = on and host.endswith(".ts.net") and host == remote.host(self.db)
+                device = remote.device_for(self.db, self._cookie(remote.COOKIE)) if mine else None
+            if not mine:
+                return self._send(403, {"error": "forbidden host"})
+            if path.startswith("/api/phone") and path != "/api/phone/pair":
+                return self._send(403, {"error": "only Ant on your PC can change this"})
+            if not device and path.startswith(("/api/", "/photos/")) and path not in OPEN_TO_PHONES:
+                return self._send(401, {"error": "pair this phone with Ant on your PC first", "pair": True})
+            if device and method == "GET" and path == "/api/state":
+                self._set_device_cookie(self._cookie(remote.COOKIE))     # keep it from expiring
+            if path == "/api/phone/pair" and method == "POST":
+                return self._pair()
+        elif host not in ALLOWED_HOSTS:
+            return self._send(403, {"error": "forbidden host"})
         if not path.startswith("/api/"):
             if method != "GET":
                 return self._send(405, {"error": "method not allowed"})
@@ -105,6 +140,26 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
+    def _set_device_cookie(self, token):
+        secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+        self.extra.append(("Set-Cookie", f"{remote.COOKIE}={token}; Max-Age={remote.COOKIE_AGE}; Path=/; HttpOnly; SameSite=Lax{secure}"))
+
+    def _pair(self):
+        if self.headers.get("X-Ant") != "1":
+            return self._send(403, {"error": "missing X-Ant header"})
+        try:
+            length = min(int(self.headers.get("Content-Length") or 0), 4096)
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}") if length else {}
+            with self.db.lock:
+                token = remote.pair(self.db, body.get("code"), remote.device_name(self.headers.get("User-Agent")))
+                self.db.commit()
+        except remote.RemoteError as e:
+            return self._send(400, {"error": str(e)})
+        except (ValueError, AttributeError):
+            return self._send(400, {"error": "send the code as JSON"})
+        self._set_device_cookie(token)
+        return self._send(200, {"paired": True})
+
     def _static(self, path):
         rel = "index.html" if path in ("", "/") else path.lstrip("/")
         full = os.path.normpath(os.path.join(WEB, rel))
@@ -125,6 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         # photo names are random and never reused, so the window may keep them
         self.send_header("Cache-Control", "private, max-age=31536000, immutable" if cache else "no-store")
+        for k, v in getattr(self, "extra", []):
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
@@ -136,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         if download:
             self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        for k, v in getattr(self, "extra", []):
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
@@ -301,8 +360,12 @@ def main():
         sys.exit(f"No free port between {args.port} and {args.port + 9}.")
 
     url = f"http://localhost:{server.server_address[1]}/"
+    remote.PORT = server.server_address[1]
     print(f"\n  Ant is running at {url}")
     if not args.no_window:
+        # the real app: it may keep Tailscale pointed at this port for the phone
+        remote.REAL = True
+        threading.Thread(target=remote.keep_shared, args=(Handler.db,), daemon=True).start()
         # the real app (not a test server): keep the desktop ant and its Startup shortcut in step with Settings
         buddy.DESKTOP_OK = True
         desk_on = (Handler.db.val("SELECT value FROM settings WHERE key='look_desk'") or "on") == "on"
