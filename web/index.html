@@ -13,14 +13,15 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#f1e8d6">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="phone.css" media="(max-width: 760px)">
 </head>
 <body>
 <div id="offline" role="status" hidden></div>
 <div id="app">
   <aside id="side" aria-label="Goals"></aside>
   <main id="main"><div class="boot">Waking the colony…</div></main>
+  <nav id="tabbar" aria-label="Sections"></nav>
 </div>
-<nav id="tabbar" aria-label="Sections"></nav>
 <div id="modal-root"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="xp-pop" aria-hidden="true"></div>
@@ -31,5 +32,6 @@
 <script src="tour.js"></script>
 <script src="buddy.js"></script>
 <script src="app.js"></script>
+<script src="phone.js"></script>
 </body>
 </html>

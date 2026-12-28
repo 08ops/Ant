@@ -1,7 +1,7 @@
 // On a phone: keeps Ant's pages, the last state and the photos, so Ant still opens when the PC can't be
 // reached. Not used in the Ant window on the PC.
-const SHELL = 'ant-shell-1', DATA = 'ant-data-1', PICS = 'ant-photos-1';
-const FILES = ['/', '/app.js', '/style.css', '/hill.js', '/live.js', '/tour.js', '/buddy.js', '/favicon.svg',
+const SHELL = 'ant-shell-2', DATA = 'ant-data-1', PICS = 'ant-photos-1';
+const FILES = ['/', '/app.js', '/style.css', '/hill.js', '/live.js', '/tour.js', '/buddy.js', '/phone.js', '/phone.css', '/favicon.svg',
   '/manifest.webmanifest', '/icons/apple-touch-icon.png', '/icons/icon-192.png'];
 
 self.addEventListener('install', e => {

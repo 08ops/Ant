@@ -1113,117 +1113,14 @@ body.pairing #app { grid-template-columns: 1fr; }
 .pair-code::placeholder { color: var(--text-3); opacity: .4; }
 .ph-steps li > .btn { display: flex; margin-top: 8px; }
 
-/* ---------------------------------------------------------------- the phone layout */
+/* ---------------------------------------------------------------- on a phone: phone.css. The PC has no tab bar */
 #tabbar { display: none; }
-@media (max-width: 760px) {
-  :root { --tb-h: 58px; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
-  html, body { overscroll-behavior: none; }
-  #app { display: block; height: auto; min-height: 100dvh; }
-  #side { display: none; }
-  #main { overflow: visible; padding: calc(var(--safe-t) + 18px) 16px calc(var(--tb-h) + var(--safe-b) + 28px); }
-  body.pairing #main { padding-bottom: 24px; }
-  body.pairing #tabbar { display: none; }
-
-  /* tabs along the bottom */
-  #tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; zoom: var(--zoom);
-    height: calc(var(--tb-h) + var(--safe-b)); padding-bottom: var(--safe-b);
-    background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    border-top: 1px solid var(--line); }
-  .tb { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    color: var(--text-3); text-decoration: none; font: 600 11.5px var(--font); background: none; border: 0; padding: 0; cursor: pointer;
-    -webkit-tap-highlight-color: transparent; }
-  .tb .i { width: 23px; height: 23px; }
-  .tb.on { color: var(--text); }
-  .tb.on .i { color: var(--accent-text); }
-  .tb-n { position: absolute; top: 6px; left: calc(50% + 7px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-    background: var(--amber); color: var(--amber-ink); font: 700 11px/18px var(--font); font-style: normal; text-align: center; }
-
-  /* Goals: the sidebar's list, as a whole screen */
-  body.m-goals #side { display: flex; position: static; min-height: 100dvh; border: 0; background: var(--bg);
-    padding: calc(var(--safe-t) + 14px) 12px calc(var(--tb-h) + var(--safe-b) + 20px); }
-  body.m-goals #main { display: none; }
-  #side .nav, #side .side-foot > .btn, #side .foot-links [data-act="tour"], #side .foot-links [data-act="export"] { display: none; }
-  #side .side-foot { margin-top: 28px; }
-  #side .foot-links { justify-content: flex-start; }
-  #side .tree-item { padding-top: 12px; padding-bottom: 12px; font-size: 16.5px; }
-
-  /* type and spacing */
-  h1 { font-size: 29px; }
-  h1 .gicon { font-size: 25px; margin-right: 8px; }
-  .head { margin-bottom: 18px; gap: 12px; }
-  kbd, .kbd-hint { display: none !important; }
-  input, select, textarea { font-size: max(16px, 1em); }      /* iPhone zooms into smaller fields */
-  #tip { display: none; }
-
-  /* goal tabs scroll sideways */
-  .tabs { margin: 18px -16px 20px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; gap: 2px; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tab { padding: 10px 12px; font-size: 15.5px; white-space: nowrap; flex: none; }
-
-  .today-grid, .path-layout { gap: 18px; }
-  .today-side { position: static; }
-  .quick-add select { max-width: none; flex: 1; }
-
-  /* dialogs fill the screen */
-  .modal-back { padding: 0; place-items: stretch; }
-  .modal, .modal.wide, .modal-back.xwide .modal { width: 100%; min-height: 100dvh; border-radius: 0; border: 0;
-    padding-top: calc(var(--safe-t) + 22px); padding-bottom: calc(var(--safe-b) + 22px); }
-  .modal .fields .field.half { flex-basis: 100%; }
-  .modal-actions { position: sticky; bottom: calc(var(--safe-b) * -1); background: var(--surface); padding: 12px 0 calc(var(--safe-b)); margin-bottom: calc(var(--safe-b) * -1); }
-
-  /* 3D: the model on top, its panel below */
-  .v3d { flex-direction: column; }
-  .v3d-stage { --v3d-h: min(62dvh, 460px); }
-  .v3d-panel { width: auto; height: auto; max-height: none; border-left: 0; border-top: 1px solid var(--line); }
-  .v3d-split { grid-template-columns: 1fr; }
-
-  /* above the tab bar */
-  #toast { bottom: calc(var(--tb-h) + var(--safe-b) + 14px); max-width: calc(100vw - 24px); }
-  #buddy { bottom: calc(var(--tb-h) + var(--safe-b) + 4px); right: 8px; }
-}
-@media (max-width: 760px) {
-  .today-side { order: 1; }
-  .v3d-stage { flex: none; }
-
-  /* next up: the task, then its buttons */
-  .home-next { flex-direction: column; align-items: stretch; gap: 16px; padding-right: 20px; }
-  .hn-t { font-size: 22px; }
-  .hn-a .btn { flex: 1; justify-content: center; }
-
-  /* a task: tick, title, then goal and time underneath; the tools stay visible (there is no hover) */
-  .task, .list .task { flex-wrap: wrap; column-gap: 10px; row-gap: 3px; padding: 12px 8px 12px 50px; }
-  .task > .check { position: absolute; left: 13px; top: 11px; width: 26px; height: 26px; }
-  .task .tt { flex: 1 1 100%; }
-  .task .tgoal { max-width: none; flex: 0 1 auto; min-width: 0; }
-  .task > .tools, .task .tmeta { flex: none; }
-  .task > .tools { position: static; transform: none; opacity: 1; background: none; padding: 0; margin-left: auto; }
-  .task > .tools [data-act="task-move"] { display: none; }
-
-  /* a goal's header: the title gets the width; the journal button is in the tab bar */
-  .head [data-act="entry"], .gh-actions [data-act="entry"] { display: none; }
-  .gh-top { gap: 10px; }
-  .gh-prog { gap: 10px; margin-top: 14px; }
-  .gh-prog .bar { flex: 1; width: auto; min-width: 120px; }
-  .banner { flex-wrap: wrap; }
-  .banner-act { width: 100%; }
-  .banner-act .btn { flex: 1; justify-content: center; }
-}
+#haptic { position: fixed; left: -99px; top: 0; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 #offline { position: fixed; z-index: 45; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px); transform: translateX(-50%); zoom: var(--zoom);
   display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; max-width: calc(100vw - 24px);
   background: #2c2117; color: #fbf3e4; font-size: 13.5px; font-weight: 600; box-shadow: var(--shadow-lg); white-space: nowrap; }
 #offline .i { width: 16px; height: 16px; color: var(--amber); flex: none; }
 #offline span { overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 760px) { .story-doc { padding: 26px 18px; } }
-@media (max-width: 760px) {
-  #offline { position: sticky; top: 0; left: auto; transform: none; max-width: none; border-radius: 0; justify-content: center;
-    padding: calc(var(--safe-t) + 8px) 14px 8px; box-shadow: none; }
-  #offline:not([hidden]) + #app #main { padding-top: 16px; }
-  body.m-goals #offline:not([hidden]) + #app #side { padding-top: 14px; }
-}
-@media (max-width: 760px) {
-  #toast { left: 12px; right: 12px; width: auto; max-width: none; transform: translateY(12px); justify-content: center; }
-  #toast.on { transform: none; }
-}
 .push-row { display: flex; flex-direction: column; gap: 8px; }
 .push-row .hint { margin: 0; }
 .push-row .ph-row > span .i { color: var(--accent-text); }

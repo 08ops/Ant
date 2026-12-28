@@ -248,10 +248,11 @@ function openGoals() {
 
 // ------------------------------------------------------------------ routing
 
-function parseRoute() {
-  const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
-  if (a === 'today') return { view: 'today' };
-  if (a === 'goals') return { view: PHONE.matches ? 'goals' : 'hill' };
+// on a phone Today comes first, and Goals and Journal are tabs of their own
+function parseRoute(h = location.hash) {
+  const [a, b, c] = h.replace(/^#\/?/, '').split('/');
+  if (a === 'today' || (!a && PHONE.matches)) return { view: 'today' };
+  if (a === 'goals' || a === 'journal') return { view: PHONE.matches ? a : 'hill' };
   if (a === 'g' && /^\d+$/.test(b || '')) return { view: 'goal', id: +b, tab: TABS.includes(c) ? c : OLD_TABS[c] || 'path' };
   return { view: 'hill' };
 }
@@ -365,7 +366,8 @@ let enterT;
 
 function render() {
   if (!S.st || document.body.classList.contains('pairing')) return;
-  if (S.route.view === 'goal' && !goalOf(S.route.id)) { location.hash = '#/hill'; return; }
+  if (S.route.view === 'goal' && !goalOf(S.route.id)) { if (PHONE.matches) Phone.lost(); else location.hash = '#/hill'; return; }
+  if (PHONE.matches) { Phone.render(); return; }      // phone.js: an iPhone app of its own
   const main = $('#main');
   const y = main.scrollTop;
   if (S.enter && !REDUCED) {           // fade the new page in once, on navigation only
@@ -377,14 +379,8 @@ function render() {
     enterT = setTimeout(() => main.classList.remove('enter'), 500);
   }
   $('#side').innerHTML = renderSide();
-  $('#tabbar').innerHTML = renderTabbar();
   const view = S.route.view;
-  document.body.classList.toggle('m-goals', view === 'goals');
-  const waiting = Outbox.count ? plural(Outbox.count, 'change') + ' waiting' : '';
-  $('#offline').innerHTML = S.offline
-    ? `${ICON.cloud}<span>Can't reach your PC · ${waiting || `Ant as of ${new Date(S.offline).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}</span>`
-    : waiting ? `${Outbox.sending ? '<span class="spin" aria-hidden="true"></span>' : ICON.cloud}<span>${Outbox.sending ? 'Sending to your PC' : waiting}</span>` : '';
-  $('#offline').hidden = !S.offline && !waiting;
+  renderOffline();
   main.innerHTML = view === 'goals' ? '' : `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
   mountHill();
   mount3d();
@@ -392,19 +388,20 @@ function render() {
   document.title = view === 'goal' ? `${goalOf(S.route.id).title} · Ant` : view === 'today' ? 'Today · Ant' : 'Ant';
 }
 
-// the phone's tab bar (hidden on the PC, where the sidebar does this)
-function renderTabbar() {
-  const v = S.route.view, open = todayItems().filter(x => !x.done).length;
-  const tab = (hash, icon, label, on, extra = '') => `<a class="tb${on ? ' on' : ''}" role="link" tabindex="0" data-href="${hash}"${on ? ' aria-current="page"' : ''}>${icon}${extra}<span>${label}</span></a>`;
-  return tab('#/hill', ICON.hill, 'Colony', v === 'hill')
-    + tab('#/today', ICON.sun, 'Today', v === 'today', open ? `<i class="tb-n">${open}</i>` : '')
-    + tab('#/goals', ICON.list, 'Goals', v === 'goals' || v === 'goal')
-    + `<button type="button" class="tb" data-act="entry"${v === 'goal' ? ` data-goal="${S.route.id}"` : ''}>${ICON.camera}<span>Journal</span></button>`;
+// on a phone: the PC can't be reached, or changes are waiting to be sent
+function renderOffline() {
+  const waiting = Outbox.count ? plural(Outbox.count, 'change') + ' waiting' : '';
+  $('#offline').innerHTML = S.offline
+    ? `${ICON.cloud}<span>Can't reach your PC · ${waiting || `Ant as of ${new Date(S.offline).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}</span>`
+    : waiting ? `${Outbox.sending ? '<span class="spin" aria-hidden="true"></span>' : ICON.cloud}<span>${Outbox.sending ? 'Sending to your PC' : waiting}</span>` : '';
+  $('#offline').hidden = !S.offline && !waiting;
 }
-// the window got wider or narrower than a phone: the Goals screen only exists on a phone
+// the window got wider or narrower than a phone: the Goals and Journal tabs only exist on a phone
 PHONE.addEventListener('change', () => {
-  if (!PHONE.matches && S.route.view === 'goals') location.hash = '#/hill';
-  else render();
+  Phone.reset();
+  closeCtx();
+  if (!PHONE.matches && /^#\/(goals|journal)/.test(location.hash)) location.hash = '#/hill';
+  else { S.route = parseRoute(); render(); }
 });
 
 // ---------------------------------------------------------------- sidebar
@@ -765,7 +762,7 @@ function renderGoal(g) {
 // path tab: the steps as a winding trail of stops; the chosen stop's tasks on the right
 const PATH = { row: 92, sideRow: 64, x0: 58, amp: 30, top: 40 };
 
-function renderPath(g) {
+function renderPath(g, phone) {
   const ms = chambersOf(g.id);
   const sides = kidsOf(g.id).filter(k => k.status !== 'archived');
   const sideAt = new Map();
@@ -786,7 +783,7 @@ function renderPath(g) {
     pts.push([x, y]);
     const s = m.stats;
     const meta = state === 'done' ? `done ${fmtDate(m.done_at)}` : s.tasks_total ? `${s.tasks_done} of ${s.tasks_total} tasks` : 'no tasks yet';
-    stops.push(`<button class="stop ${state}${m.id === selId ? ' sel' : ''}" style="left:${x}px;top:${y}px" data-act="select-ms" data-goal="${g.id}" data-id="${m.id}"${m.id === selId ? ' aria-current="step"' : ''}>
+    stops.push(`<button class="stop ${state}${m.id === selId && !phone ? ' sel' : ''}" style="left:${x}px;top:${y}px" data-act="select-ms" data-goal="${g.id}" data-id="${m.id}"${m.id === selId ? ' aria-current="step"' : ''}>
         <span class="stop-dot">${state === 'done' ? ICON.check : i + 1}</span>
         <span class="stop-l"><b>${esc(m.title)}</b><small>${state === 'now' ? '<em>You are here</em> · ' : ''}${meta}</small></span></button>`);
     y += PATH.row + (state === 'now' ? 14 : 0);
@@ -807,12 +804,14 @@ function renderPath(g) {
     if (i <= split) walked += seg(pts[i - 1], pts[i]);
     else ahead += seg(pts[i - 1], pts[i]);
   }
-  const loose = (S.I.tasksBy.get(g.id) || []).filter(t => !t.milestone_id && t.status !== 'dropped');
-  return `<div class="path-layout">
-      <div class="path" style="--c:${g.color};height:${height}px">
+  const trail = `<div class="path" style="--c:${g.color};height:${height}px">
         <svg class="trail" width="100%" height="${height}" aria-hidden="true">${split > 0 ? `<path d="${walked}" class="walked"/>` : ''}<path d="${ahead}" class="ahead"/></svg>
         ${stops.join('')}
-      </div>
+      </div>`;
+  if (phone) return trail;      // a phone opens each step as a sheet
+  const loose = (S.I.tasksBy.get(g.id) || []).filter(t => !t.milestone_id && t.status !== 'dropped');
+  return `<div class="path-layout">
+      ${trail}
       <div class="step-col">
         ${stepPanel(g, S.I.ms.get(selId))}
         ${loose.length ? `<section class="panel"><h3>Other tasks</h3>${loose.map(t => taskRow(t)).join('')}</section>` : ''}
@@ -1627,8 +1626,12 @@ function welcomeGoal(gid) {
   const text = `New goal: “${g.title}”. ${plural(steps, 'step')}, ${plural(tasks, 'task')}.`
     + (t ? ` First up ${when}: “${t.title}” (${fmtMin(e.minutes)}).` : '');
   if (S.st.look.buddy !== 'on') { toast(`New goal: ${g.title}`); return; }
-  Buddy.say({ text, cheer: true, actions: day === S.st.today ? [{ label: "Today's list", run: () => go('#/today') }] : [] });
+  sayIt({ text, cheer: true, actions: day === S.st.today ? [{ label: "Today's list", run: () => go('#/today') }] : [] });
 }
+
+// the ant walks in on the PC; on a phone it drops in from the top, like any other notification
+const sayIt = m => (PHONE.matches ? Phone.banner(m) : Buddy.say(m));
+const buddyOn = () => Buddy.on || Phone.bannerOn;
 
 // a reminder that's due (or an action handed over by the desktop ant), checked on open, on focus and every minute
 let buddyBusy = false;
@@ -1639,8 +1642,8 @@ async function buddyCheck() {
     const r = await api('GET', LOCAL ? '/api/buddy' : '/api/buddy/say');
     if (r.do) buddyDo(r.do);
     const m = r.say;
-    if (m && S.st.look.buddy === 'on' && document.hasFocus() && !S.modal && !Buddy.on) {
-      Buddy.say({
+    if (m && S.st.look.buddy === 'on' && document.hasFocus() && !S.modal && !buddyOn()) {
+      sayIt({
         text: m.text, later: true,
         actions: [{ label: m.label, run: () => buddyDo(m.do) }],
         // remember it was said (here and for the desktop ant), or bring it back in a while
@@ -1656,8 +1659,10 @@ setInterval(() => { if (document.hasFocus()) buddyCheck(); }, 60000);
 
 function openModal(html, o = {}) {
   const root = $('#modal-root');
+  const swap = !!root.firstElementChild;
   root.innerHTML = `<div class="modal-back${o.cls ? ' ' + o.cls : ''}"><div class="modal${o.wide ? ' wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
   S.modal = { onSubmit: o.onSubmit, onClose: o.onClose };
+  if (PHONE.matches) Phone.sheet(root, o, swap);      // a sheet from the bottom, an alert, or the photo viewer
   // on a phone, focusing a field would pop the keyboard up over the dialog: only where it was asked for
   const first = root.querySelector('[autofocus]') || (PHONE.matches ? null : root.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), textarea, select'));
   if (first) first.focus();
@@ -1665,6 +1670,7 @@ function openModal(html, o = {}) {
 }
 function closeModal() {
   const m = S.modal;
+  if (PHONE.matches) Phone.closing($('#modal-root'));
   $('#modal-root').innerHTML = '';
   S.modal = null;
   if (m && m.onClose && !m.saved) m.onClose();
@@ -1712,7 +1718,7 @@ function formModal(o) {
 function confirmModal(title, text, label, onYes) {
   openModal(`<form class="mform" data-form="modal"><h2>${esc(title)}</h2><p class="sub">${text}</p><p class="form-err" hidden></p>
       <div class="modal-actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
-      <button type="submit" class="btn primary" autofocus>${esc(label)}</button></div></form>`, { onSubmit: onYes });
+      <button type="submit" class="btn primary${/^(delete|remove|clear)/i.test(label) ? ' destructive' : ''}" autofocus>${esc(label)}</button></div></form>`, { onSubmit: onYes, cls: 'confirm' });
 }
 
 function showErr(root, msg) {
@@ -2273,7 +2279,7 @@ function celebrate(prev, st) {
   const doneTask = fresh.find(c => c.kind === 'task' && !c.doc && c.task_id);
   // the ant asks about the journal, unless Today's own "How did it go?" card is already asking
   if (doneTask && buddyJournal() && !(S.route.view === 'today' && S.justDone === doneTask.task_id)) {
-    setTimeout(() => Buddy.say({
+    setTimeout(() => sayIt({
       text: `Done: “${doneTask.message}”. Add a photo or a note about it?`, stay: 25000,
       actions: [{ label: 'Add to journal', run: () => ACT['doc-task']({ id: doneTask.task_id }) }],
     }), big ? 2900 : 700);
@@ -2433,7 +2439,7 @@ const ACT = {
   'j-view': d => { S.jview[d.id] = d.v; render(); },
   tour: () => Tour.start(),
   'buddy-try': () => {
-    Buddy.say({ text: 'Hi! I’ll walk in here when there’s something to remind you about.', stay: 9000 });
+    sayIt({ text: 'Hi! I’ll walk in here when there’s something to remind you about.', stay: 9000 });
     if (S.st.look.desk === 'on') api('POST', '/api/buddy/poke').catch(() => {});
   },
   'tour-next': () => Tour.next(),
@@ -2453,7 +2459,7 @@ const ACT = {
     const g = goalOf(d.id);
     const n = treeIds(g).length - 1;
     confirmModal('Delete this goal?', `“${esc(g.title)}”${n ? ` and its ${plural(n, 'side project')}` : ''} will be deleted with all steps, tasks, journal entries and photos. This can't be undone.`,
-      'Delete', async () => { await api('DELETE', `/api/goals/${g.id}`); go(g.parent_id ? `#/g/${g.parent_id}` : '#/hill'); toast('Deleted'); });
+      'Delete', async () => { await api('DELETE', `/api/goals/${g.id}`); if (!PHONE.matches) go(g.parent_id ? `#/g/${g.parent_id}` : '#/hill'); toast('Deleted'); });
   },
   menu: (d, el) => {
     const wrap = el.closest('.menu-wrap');
@@ -2741,6 +2747,7 @@ const closeMenus = except => document.querySelectorAll('.menu-wrap.open').forEac
   if (b) b.setAttribute('aria-expanded', 'false');
 });
 document.addEventListener('click', async e => {
+  if (e.target.closest && e.target.closest('#haptic')) return;
   closeCtx();
   if (e.target.classList.contains('modal-back') && downOnBack) { closeModal(); return; }
   // a click anywhere closes open menus, except a click on the button that toggles that menu
@@ -2933,10 +2940,11 @@ function ctxFor(t) {
   const own = pick();
   if (own) return [...copy, ...(copy.length ? ['-'] : []), ...photo, ...own];
   if (copy.length || photo.length) return [...copy, ...photo];
-  return S.modal ? null : backMenu();
+  return S.modal || PHONE.matches ? null : backMenu();
 }
 
 function openCtx(items, x, y, kb) {
+  if (PHONE.matches) { Phone.actionSheet(items); return; }
   closeCtx();
   const clean = items.filter((v, i, a) => v !== '-' || (i > 0 && i < a.length - 1 && a[i - 1] !== '-'));
   const attrs = d => Object.entries(d).map(([k, v]) => ` data-${k}="${esc(String(v))}"`).join('');
@@ -2964,6 +2972,13 @@ function closeCtx(refocus) {
 }
 
 document.addEventListener('contextmenu', e => {
+  if (PHONE.matches) {        // a phone: an action sheet, and text boxes keep their own menu
+    const t = e.target instanceof Element ? e.target : e.target.parentElement;
+    if (t && t.closest(TEXT_IN)) return;
+    e.preventDefault();
+    if (t && S.st && !Tour.on) Phone.contextMenu(t);
+    return;
+  }
   e.preventDefault();
   tip.classList.remove('on');
   closeMenus(null);
