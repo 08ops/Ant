@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, buddy, planner, plantext, push, remote, scene, weather
+from . import ai, buddy, planner, plantext, push, relay, remote, scene, weather
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -374,12 +374,27 @@ def set_milestone_status(db, m, status, when=None):
         _drop_auto(db, "milestone_id=? AND kind='milestone'", (m["id"],))
 
 
+def _rows(db):
+    return (db.q("SELECT * FROM goals ORDER BY id"),
+            db.q("SELECT * FROM milestones ORDER BY goal_id, position, id"),
+            db.q("SELECT * FROM tasks ORDER BY goal_id, position, id"),
+            db.q("SELECT * FROM resources ORDER BY goal_id, id"),
+            db.q("SELECT * FROM commits ORDER BY created_at DESC, id DESC"))
+
+
+def state_on(rows, day, daily_xp):
+    """What the reminders would see on a later day if nothing changed until then: the list the planner would
+    give that day, nothing done yet, and the streak as it would stand. rows: from _rows(db), read once and
+    left as they are (the planner works on copies), so this needs no lock. Used by relay.py."""
+    goals, milestones, tasks, resources, commits = ([dict(r) for r in table] for table in rows)
+    st = planner.compute(goals, milestones, tasks, resources, commits, today=day)
+    st["xp"] = planner.compute_xp(commits, goals, int(daily_xp), today=day)
+    st["commits"] = []
+    return st
+
+
 def build_state(db):
-    goals = db.q("SELECT * FROM goals ORDER BY id")
-    milestones = db.q("SELECT * FROM milestones ORDER BY goal_id, position, id")
-    tasks = db.q("SELECT * FROM tasks ORDER BY goal_id, position, id")
-    resources = db.q("SELECT * FROM resources ORDER BY goal_id, id")
-    commits = db.q("SELECT * FROM commits ORDER BY created_at DESC, id DESC")
+    goals, milestones, tasks, resources, commits = _rows(db)
     st = planner.compute(goals, milestones, tasks, resources, commits)
     # a whole task on today's list stays there until it's done; from tomorrow it shows as carried over
     by_id = {t["id"]: t for t in st["tasks"]}
@@ -932,6 +947,43 @@ def post_phone_forget(db, body):
         push.forget_missing_devices(db)
         db.commit()
     return _phone(db)
+
+
+# reminders while this PC is off: a relay on Cloudflare (relay.py) ------------------
+
+def _relay(fn):
+    try:
+        return fn()
+    except relay.RelayError as e:
+        raise ApiError(str(e))
+
+
+@route("GET", r"/api/phone/relay", locked=False)
+def get_relay(db, body):
+    return {**relay.info(db), "state": None}
+
+
+@route("POST", r"/api/phone/relay", locked=False)
+def post_relay(db, body):
+    _relay(lambda: relay.connect(db, build_state, _s(body, "url", 300), _s(body, "token", 300)))
+    return {**relay.info(db), "state": None}
+
+
+@route("POST", r"/api/phone/relay/off", locked=False)
+def post_relay_off(db, body):
+    relay.disconnect(db)
+    return {**relay.info(db), "state": None}
+
+
+@route("POST", r"/api/phone/relay/sync", locked=False)
+def post_relay_sync(db, body):
+    relay.tick(db, build_state, force=True)
+    return {**relay.info(db), "state": None}
+
+
+@route("POST", r"/api/phone/relay/test", locked=False)
+def post_relay_test(db, body):
+    return {"sent": _relay(lambda: relay.test(db)), "state": None}
 
 
 # reminders as notifications on the phone ------------------------------------------

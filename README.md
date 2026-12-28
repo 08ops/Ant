@@ -146,8 +146,26 @@ To get reminders on the iPhone, open **Settings** in the Home Screen app and tap
 (iPhones allow this only for web apps on the Home Screen, from iOS 16.4). The morning, afternoon,
 evening and journal reminders then come to the phone as notifications whenever nobody has used the PC
 for 10 minutes; while you're at the PC, the ant there says them instead, and never both. They go
-through Apple's push service encrypted, so Apple can't read them; Ant on the PC sends them, so the PC
-has to be on.
+through Apple's push service encrypted, so Apple can't read them.
+
+### Reminders while the PC is off
+
+Ant can hand the coming week's reminders to a small relay of your own on Cloudflare's free tier
+(`relay/worker.js`), which sends each one at its time. You need Node and a free Cloudflare account.
+Start Ant, then from the Ant folder run:
+
+    node relay/deploy.mjs
+
+The first time, your browser asks you to let Wrangler (Cloudflare's command-line tool) use your account.
+The script puts the relay on your account, gives it a new secret and connects Ant to it; **Settings**,
+**Set up your phone** then shows it under **When this PC is off**, with **Send a test** and
+**Disconnect**. Run the script again any time to update the relay.
+
+While Ant runs, it works out each reminder as it would say it on the day if nothing changed. Nothing can
+change while the PC is off, since ticking tasks off on the phone waits for the PC. Ant encrypts each
+reminder for your phone and signs a sender token that runs out an hour after it. The relay holds only
+those: never Ant's key, and never what the reminders say. Anything due in the next two minutes stays
+with Ant on the PC, and when Ant starts again it asks the relay what it sent, so nothing is said twice.
 
 ## Layout
 
@@ -158,7 +176,10 @@ has to be on.
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;
   `ant/weather.py`: the weather over the colony (Open-Meteo); `ant/remote.py`: phone access through
   Tailscale and pairing; `ant/push.py`: reminders as phone notifications (Web Push, with its
-  encryption and signing written out in the standard library)
+  encryption and signing written out in the standard library); `ant/relay.py`: the week's reminders,
+  ready for the relay
+- `relay/`: the relay for reminders while the PC is off (a Cloudflare Worker with one Durable Object),
+  and `deploy.mjs`, which puts it on your Cloudflare account and connects Ant
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
   over it (`live.js`), the 3D model viewer (`view3d.js`, loaded only on the 3D tab), the first-run guide (`tour.js`),
   the reminder ant (`buddy.js`), styles (`style.css`), and for the phone the service worker (`sw.js`),

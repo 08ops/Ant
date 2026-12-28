@@ -4,3 +4,7 @@ data/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Wrangler's own files, made when the relay is deployed
+relay/.wrangler/
+relay/node_modules/

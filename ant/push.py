@@ -238,9 +238,10 @@ def encrypt(plain, ua_public, auth, as_key=None, salt=None):
     return salt + struct.pack(">IB", 4096, 65) + as_public + gcm_encrypt(cek, nonce, plain + b"\x02")
 
 
-def vapid_token(d, endpoint, now=None):
+def vapid_token(d, endpoint, now=None, exp=None):
+    """The signed token that says who is sending. exp: when it runs out (default: in 12 hours; at most 24)."""
     u = urlparse(endpoint)
-    claims = {"aud": f"{u.scheme}://{u.netloc}", "exp": int(now or time.time()) + 12 * 3600, "sub": SUB}
+    claims = {"aud": f"{u.scheme}://{u.netloc}", "exp": int(exp or int(now or time.time()) + 12 * 3600), "sub": SUB}
     signing = (b64u(json.dumps({"typ": "JWT", "alg": "ES256"}, separators=(",", ":")).encode()) + "."
                + b64u(json.dumps(claims, separators=(",", ":")).encode()))
     return signing + "." + b64u(sign(d, signing.encode("ascii")))
@@ -332,13 +333,23 @@ def has(db, device):
 
 # ------------------------------------------------------------------ sending
 
+def topic(payload):
+    return "".join(ch for ch in str(payload.get("tag") or "ant") if ch.isascii() and (ch.isalnum() or ch in "-_"))[:32] or "ant"
+
+
+def prepare(d, pub, sub, payload, ttl=4 * 3600, urgency="normal", exp=None):
+    """One notification, encrypted for this phone and ready to post: here, or later by the relay (relay.py)."""
+    return {"endpoint": sub["endpoint"], "ttl": ttl, "urgency": urgency, "topic": topic(payload),
+            "body": encrypt(json.dumps(payload).encode("utf-8"), unb64u(sub["p256dh"]), unb64u(sub["auth"])),
+            "vapid": f"vapid t={vapid_token(d, sub['endpoint'], exp=exp)}, k={pub}"}
+
+
 def send_one(d, pub, sub, payload, ttl=4 * 3600, urgency="normal"):
     """Post one notification. Returns the push service's HTTP status (or 0 if it couldn't be reached)."""
-    body = encrypt(json.dumps(payload).encode("utf-8"), unb64u(sub["p256dh"]), unb64u(sub["auth"]))
-    req = urllib.request.Request(sub["endpoint"], data=body, method="POST", headers={
+    m = prepare(d, pub, sub, payload, ttl, urgency)
+    req = urllib.request.Request(m["endpoint"], data=m["body"], method="POST", headers={
         "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm",
-        "TTL": str(ttl), "Urgency": urgency, "Topic": str(payload.get("tag") or "ant")[:32],
-        "Authorization": f"vapid t={vapid_token(d, sub['endpoint'])}, k={pub}",
+        "TTL": str(ttl), "Urgency": urgency, "Topic": m["topic"], "Authorization": m["vapid"],
     })
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -412,13 +423,21 @@ def tick(db, build_state, now=None, idle=None):
     return msg
 
 
+def _safe(fn, what):
+    try:
+        fn()
+    except Exception:  # noqa: BLE001 - keep reminding tomorrow
+        logging.exception(what)
+
+
 def loop(db, build_state):
+    from . import relay          # it builds on this module
+    # first, before anything is said: what the relay sent while the PC was off
+    _safe(lambda: relay.tick(db, build_state), "relay")
     while True:
         time.sleep(CHECK_EVERY)
-        try:
-            tick(db, build_state)
-        except Exception:  # noqa: BLE001 - keep reminding tomorrow
-            logging.exception("phone reminders")
+        _safe(lambda: tick(db, build_state), "phone reminders")
+        _safe(lambda: relay.tick(db, build_state), "relay")
 
 
 def start(db, build_state):

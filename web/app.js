@@ -289,6 +289,7 @@ const ICON = {
   next: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   cube: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9zM2.6 5L8 8l5.4-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   list: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M6 3.5h8M6 8h8M6 12.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="2.6" cy="3.5" r="1.2" fill="currentColor"/><circle cx="2.6" cy="8" r="1.2" fill="currentColor"/><circle cx="2.6" cy="12.5" r="1.2" fill="currentColor"/></svg>',
+  relay: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4.6 12.6h6.9a2.9 2.9 0 00.3-5.8 4 4 0 00-7.6-.9A3.4 3.4 0 004.6 12.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   cloud: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4.6 12.6h6.9a2.9 2.9 0 00.3-5.8 4 4 0 00-7.6-.9A3.4 3.4 0 004.6 12.6zM2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   bell: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4 11.2V7.4a4 4 0 018 0v3.8l1.2 1.4H2.8zM6.6 13.8a1.5 1.5 0 002.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   phone: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="4.2" y="1.6" width="7.6" height="12.8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.1h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
@@ -1373,6 +1374,7 @@ function phoneModal() {
   openModal(`<div class="mform phone-m"><h2>Ant on your phone</h2>
       <div class="ph-body"><p class="ph-wait"><span class="spin" aria-hidden="true"></span>Looking for Tailscale</p></div>
       <p class="form-err" hidden></p>
+      <div class="ph-relay" hidden></div>
       <div class="modal-actions"><button type="button" class="btn danger" data-act="phone-off" hidden>Stop sharing</button>
         <span class="spacer"></span><button type="button" class="btn primary" data-act="modal-close">Done</button></div></div>`, {
     onClose: () => clearTimeout(P.timer),
@@ -1409,6 +1411,11 @@ function phoneDraw(P) {
   if (!box || !d) return;
   const t = d.tailscale, ready = d.on && t.serving;
   root.querySelector('[data-act="phone-off"]').hidden = !ready;
+  const rel = root.querySelector('.ph-relay');
+  if (rel) {
+    rel.hidden = !ready;
+    if (ready && !P.relayAsked) { P.relayAsked = true; relayLoad(P); }
+  }
   const wait = `<p class="ph-wait"><span class="spin" aria-hidden="true"></span>Waiting for Tailscale</p>`;
   const iphone = '<a data-url="https://apps.apple.com/app/tailscale/id1470499037" role="link" tabindex="0">App Store</a>';
   let html;
@@ -1455,6 +1462,44 @@ function phoneDraw(P) {
   if (html === P.html) return;
   P.html = html;
   box.innerHTML = html;
+}
+
+// When this PC is off: a relay on Cloudflare sends the reminders (relay/worker.js)
+async function relayLoad(P) {
+  try { P.relay = await api('GET', '/api/phone/relay'); } catch (ex) { P.relay = { on: false, error: ex.message }; }
+  if (S.modal && S.modal.phone === P) relayDraw(P);
+}
+
+const relayWhen = iso => `${fmtDay(iso.slice(0, 10))} ${iso.slice(11, 16)}`;
+
+function relayDraw(P) {
+  const box = $('#modal-root .ph-relay'), r = P.relay;
+  if (!box || !r) return;
+  const err = `<p class="form-err"${r.error ? '' : ' hidden'}>${esc(cap(r.error || ''))}</p>`;
+  box.innerHTML = `<h3 class="f-head">When this PC is off</h3>` + (r.on
+    ? `<div class="ph-relay-on">${ICON.relay}<div class="ph-relay-what"><b>${esc(r.host)}</b>
+        <span class="ph-small">${r.error ? 'Not reachable' : [r.next ? `Next ${relayWhen(r.next)}` : 'Nothing queued', r.last ? `last sent ${relayWhen(r.last)}` : ''].filter(Boolean).join(' · ')}</span></div>
+        <button type="button" class="btn" data-act="relay-test">Send a test</button>
+        <button type="button" class="link danger" data-act="relay-off">Disconnect</button></div>${err}`
+    : `<p class="ph-small">Reminders keep coming through your own free Cloudflare relay. It only passes them on, encrypted.</p>
+       <button type="button" class="ph-cmd" data-act="relay-copy" data-text="node relay/deploy.mjs" data-tip="Copy">node relay/deploy.mjs${ICON.copy}</button>
+       <form class="ph-relay-form" data-form="relay" novalidate>
+         <input name="url" placeholder="https://ant-relay.you.workers.dev" aria-label="Relay address" autocomplete="off" spellcheck="false">
+         <input name="token" type="password" placeholder="Secret" aria-label="Relay secret" autocomplete="off">
+         <button type="submit" class="btn">Connect</button></form>${err}`);
+}
+
+async function relayCall(path, el, label) {
+  const P = S.modal && S.modal.phone;
+  if (!P) return;
+  busy(el, label);
+  try {
+    P.relay = await api('POST', path);
+    relayDraw(P);
+  } catch (ex) {
+    const e = $('#modal-root .ph-relay .form-err');
+    if (e) { e.textContent = cap(ex.message); e.hidden = false; }
+  } finally { unbusy(el); }
 }
 
 function seenAgo(iso) {
@@ -2474,6 +2519,20 @@ const ACT = {
   'phone-forget': d => phoneCall('POST', '/api/phone/forget', { id: d.id }),
   'push-on': (d, el) => { busy(el, 'Turning on'); return pushOn().finally(() => unbusy(el)); },
   'push-off': () => pushOff(),
+  'relay-copy': async d => { await copyText(d.text); toast('Copied'); },
+  'relay-off': (d, el) => relayCall('/api/phone/relay/off', el, 'Disconnecting'),
+  'relay-test': async (d, el) => {
+    busy(el, 'Sending');
+    try {
+      await api('POST', '/api/phone/relay/test');
+      toast('Sent through the relay: it shows up in a moment');
+      const P = S.modal && S.modal.phone;
+      if (P) relayLoad(P);
+    } catch (ex) {
+      const e = $('#modal-root .ph-relay .form-err');
+      if (e) { e.textContent = cap(ex.message); e.hidden = false; }
+    } finally { unbusy(el); }
+  },
   'push-test': async (d, el) => { busy(el, 'Sending'); try { await api('POST', '/api/push/test'); toast('Sent: it shows up in a moment'); } finally { unbusy(el); } },
   'pair-here': () => {
     document.body.classList.remove('pairing');
@@ -2586,6 +2645,17 @@ function resModal(r) {
 }
 
 const FORMS = {
+  relay: async (v, form) => {
+    const P = S.modal && S.modal.phone, err = form.parentElement.querySelector('.form-err');
+    const btn = form.querySelector('[type=submit]');
+    err.hidden = true;
+    if (!v.url.trim()) { form.querySelector('[name=url]').focus(); return; }
+    busy(btn, 'Connecting');
+    try {
+      const r = await api('POST', '/api/phone/relay', { url: v.url.trim(), token: v.token.trim() });
+      if (P && S.modal.phone === P) { P.relay = r; relayDraw(P); }
+    } catch (ex) { err.textContent = cap(ex.message); err.hidden = false; } finally { unbusy(btn); }
+  },
   pair: async (v, form) => {
     const err = form.querySelector('.form-err');
     err.hidden = true;

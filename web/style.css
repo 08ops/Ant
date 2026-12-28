@@ -1073,6 +1073,26 @@ a.chip .i { color: var(--c); }
 .ph-devs li .i { color: var(--text-3); }
 .ph-devs li .link { margin-left: auto; font-size: 14px; }
 
+/* when this PC is off: the relay */
+.ph-relay { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.ph-relay[hidden] { display: none; }
+.ph-relay .f-head { margin: 0; }
+.ph-relay .form-err { margin: 0; }
+.ph-relay-on { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); }
+.ph-relay-on > .i { width: 20px; height: 20px; color: var(--accent-text); flex: none; }
+.ph-relay-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; }
+.ph-relay-what b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-relay-on .link { font-size: 14px; }
+.ph-cmd { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--surface-2); color: var(--text); font: 13.5px var(--mono); cursor: pointer; }
+.ph-cmd:hover { border-color: var(--accent-text); }
+.ph-cmd .i { color: var(--text-3); }
+.ph-relay-form { display: flex; gap: 8px; width: 100%; }
+.ph-relay-form input { flex: 1 1 0; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; }
+.ph-relay-form input[name=url] { flex-grow: 2; }
+.ph-relay-form input:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+
 /* the phone, before it is paired */
 body.pairing #side { display: none; }
 body.pairing #app { grid-template-columns: 1fr; }
