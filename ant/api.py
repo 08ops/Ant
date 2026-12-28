@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, buddy, planner, plantext, remote, scene, weather
+from . import ai, buddy, planner, plantext, push, remote, scene, weather
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -878,6 +878,8 @@ def _phone(db, link=""):
     with db.lock:
         on = remote.enabled(db)
         devs = remote.public_devices(db)
+        for d in devs:
+            d["push"] = push.has(db, d["id"])
     code, until = remote.current_code()
     return {"on": on, "tailscale": st, "devices": devs, "code": code, "code_until": until, "link": link, "state": None}
 
@@ -927,8 +929,44 @@ def post_phone_forget(db, body):
             remote.remove_device(db, _s(body, "id", 20))
         except remote.RemoteError as e:
             raise ApiError(str(e))
+        push.forget_missing_devices(db)
         db.commit()
     return _phone(db)
+
+
+# reminders as notifications on the phone ------------------------------------------
+
+@route("GET", r"/api/push")
+def get_push(db, body):
+    """Ant's public key for the phone to subscribe with, and whether this phone already gets reminders."""
+    return {"key": push.keys(db)[1], "on": push.has(db, body.get("_device")), "state": None}
+
+
+@route("POST", r"/api/push/subscribe")
+def post_push_subscribe(db, body):
+    try:
+        push.subscribe(db, body.get("_device"), body.get("sub"))
+    except push.PushError as e:
+        raise ApiError(str(e))
+    return {"on": True, "state": None}
+
+
+@route("POST", r"/api/push/unsubscribe")
+def post_push_unsubscribe(db, body):
+    push.unsubscribe(db, body.get("_device"))
+    return {"on": False, "state": None}
+
+
+@route("POST", r"/api/push/test", locked=False)
+def post_push_test(db, body):
+    dev = body.get("_device")
+    with db.lock:
+        if not dev or not push.has(db, dev):
+            raise ApiError("turn on reminders on this phone first")
+    sent = push.notify(db, {"title": "Ant", "body": "Reminders will show up here like this.", "do": "today", "tag": "test"}, device=dev)
+    if not sent:
+        raise ApiError("the push service didn't take it; try turning reminders off and on again")
+    return {"sent": sent, "state": None}
 
 
 def _due(db, now):

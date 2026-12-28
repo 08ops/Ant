@@ -68,3 +68,30 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate') return e.respondWith(networkFirst(req, SHELL, 4000, '/'));
   e.respondWith(networkFirst(req, SHELL, 6000, url.pathname));
 });
+
+// a reminder from Ant on the PC (encrypted on the way; the browser hands it over decrypted)
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { /* not JSON: show the plain words below */ }
+  e.waitUntil(self.registration.showNotification(m.title || 'Ant', {
+    body: m.body || 'Time for a small task.',
+    tag: m.tag || 'ant',
+    icon: '/icons/icon-192.png',
+    data: { do: m.do || 'today' },
+  }));
+});
+
+// tapping it opens Ant there
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const what = (e.notification.data || {}).do || 'today';
+  e.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (open.length) {
+      await open[0].focus();
+      open[0].postMessage({ do: what });
+      return;
+    }
+    await self.clients.openWindow('/?do=' + encodeURIComponent(what) + '#/today');
+  })());
+});

@@ -1204,3 +1204,6 @@ body.pairing #app { grid-template-columns: 1fr; }
   #toast { left: 12px; right: 12px; width: auto; max-width: none; transform: translateY(12px); justify-content: center; }
   #toast.on { transform: none; }
 }
+.push-row { display: flex; flex-direction: column; gap: 8px; }
+.push-row .hint { margin: 0; }
+.push-row .ph-row > span .i { color: var(--accent-text); }

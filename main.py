@@ -39,8 +39,8 @@ if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stdout or _log
     sys.stderr = sys.stderr or _log
 
-from ant import buddy, remote  # noqa: E402
-from ant.api import ApiError, dispatch  # noqa: E402
+from ant import buddy, push, remote  # noqa: E402
+from ant.api import ApiError, build_state, dispatch  # noqa: E402
 from ant.db import DB  # noqa: E402
 
 
@@ -89,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         host, remote_req = self._remote()
         path = urlparse(self.path).path
         self.extra = []
+        device = None
         if remote_req:
             # only your tailnet's names, only once the phone is set up, and only from a paired device
             with self.db.lock:
@@ -128,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
             except ValueError:
                 return self._send(400, {"error": "body must be a JSON object"})
+        # which paired phone this is (routes for the phone itself use it); never taken from the request
+        body["_device"] = device["id"] if remote_req and device else ""
         try:
             out = dispatch(self.db, method, path, body)
             if path == "/api/export":
@@ -367,6 +370,7 @@ def main():
         # the real app: it may keep Tailscale pointed at this port for the phone
         remote.REAL = True
         threading.Thread(target=remote.keep_shared, args=(Handler.db,), daemon=True).start()
+        push.start(Handler.db, build_state)
         # the real app (not a test server): keep the desktop ant and its Startup shortcut in step with Settings
         buddy.DESKTOP_OK = True
         desk_on = (Handler.db.val("SELECT value FROM settings WHERE key='look_desk'") or "on") == "on"

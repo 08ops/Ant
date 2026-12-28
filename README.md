@@ -142,6 +142,13 @@ photos with the camera. The PC has to be on, with Ant running, for changes to re
 be reached, the phone still opens Ant as it last saw it and says so; tasks you tick off and journal
 entries you add (photos too) are kept on the phone and sent as soon as the PC answers again.
 
+To get reminders on the iPhone, open **Settings** in the Home Screen app and tap **Turn on reminders**
+(iPhones allow this only for web apps on the Home Screen, from iOS 16.4). The morning, afternoon,
+evening and journal reminders then come to the phone as notifications whenever nobody has used the PC
+for 10 minutes; while you're at the PC, the ant there says them instead, and never both. They go
+through Apple's push service encrypted, so Apple can't read them; Ant on the PC sends them, so the PC
+has to be on.
+
 ## Layout
 
 - `main.py`: server and desktop window
@@ -150,7 +157,8 @@ entries you add (photos too) are kept on the phone and sent as soon as the PC an
   reading pasted plans (`plantext.py`), reading 3D models (`scene.py`), Gemini (`ai.py`), sample data (`sample.py`)
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;
   `ant/weather.py`: the weather over the colony (Open-Meteo); `ant/remote.py`: phone access through
-  Tailscale and pairing
+  Tailscale and pairing; `ant/push.py`: reminders as phone notifications (Web Push, with its
+  encryption and signing written out in the standard library)
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
   over it (`live.js`), the 3D model viewer (`view3d.js`, loaded only on the 3D tab), the first-run guide (`tour.js`),
   the reminder ant (`buddy.js`), styles (`style.css`), and for the phone the service worker (`sw.js`),

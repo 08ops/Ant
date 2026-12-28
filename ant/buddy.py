@@ -133,11 +133,12 @@ def _at(hhmm, now):
     return now.replace(hour=h, minute=m, second=0, microsecond=0)
 
 
-def due(st, seen, now, desktop=False):
+def due(st, seen, now, desktop=False, phone=False):
     """The reminder to show now, if any: the latest timed one whose time has passed today (earlier ones that
-    were missed are skipped, so you never get a 'morning' message at night), then the journal nudge."""
+    were missed are skipped, so you never get a 'morning' message at night), then the journal nudge.
+    phone: for a notification on the phone, which has its own switch (turned on on the phone)."""
     look = st["look"]
-    if look.get("desk" if desktop else "buddy", "on") != "on":
+    if not phone and look.get("desk" if desktop else "buddy", "on") != "on":
         return None, []
     passed = [k for k in TIMED if look.get("r_" + k, "off") != "off" and _at(look["r_" + k], now) <= now]
     skip = []
@@ -149,7 +150,7 @@ def due(st, seen, now, desktop=False):
             if msg:
                 return msg, skip
             skip.append(latest)          # nothing to say (goal already met...): don't ask again today
-    if desktop and look.get("r_journal", "on") == "on" and "journal" not in seen:
+    if (desktop or phone) and look.get("r_journal", "on") == "on" and "journal" not in seen:
         msg = message(st, "journal", now)
         if msg:
             return msg, skip

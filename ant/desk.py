@@ -18,7 +18,7 @@ import sys
 import zlib
 from datetime import datetime, timedelta
 
-from . import api, buddy
+from . import api, buddy, push
 from .db import DB
 
 ROOT = buddy.ROOT
@@ -507,6 +507,8 @@ class DeskAnt:
         self.last_check = now
         if buddy.snoozed(self.db, now) or quiet_time() or is_ant_window(user32.GetForegroundWindow()):
             return            # busy, or Ant is in front of you: the ant in the page will say it
+        if push.away(self.db):
+            return            # nobody at the PC, and the phone gets reminders: it is told there
         st = api.build_state(self.db)
         msg, skip = buddy.due(st, buddy.seen_today(self.db, st["today"]), now, desktop=True)
         if skip:

@@ -228,6 +228,7 @@ function setState(st, changed) {
   if (changed && prev) celebrate(prev, st);
   if (!prev && st.look.tour !== 'done' && LOCAL) setTimeout(() => Tour.start(), 700);   // first time in: show the guide
   if (!prev) setTimeout(buddyCheck, 900);
+  if (!prev && openedFor) setTimeout(() => buddyDo(openedFor), 300);
 }
 
 const goalOf = id => S.I.goal.get(+id);
@@ -289,6 +290,7 @@ const ICON = {
   cube: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9zM2.6 5L8 8l5.4-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   list: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M6 3.5h8M6 8h8M6 12.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="2.6" cy="3.5" r="1.2" fill="currentColor"/><circle cx="2.6" cy="8" r="1.2" fill="currentColor"/><circle cx="2.6" cy="12.5" r="1.2" fill="currentColor"/></svg>',
   cloud: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4.6 12.6h6.9a2.9 2.9 0 00.3-5.8 4 4 0 00-7.6-.9A3.4 3.4 0 004.6 12.6zM2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bell: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M4 11.2V7.4a4 4 0 018 0v3.8l1.2 1.4H2.8zM6.6 13.8a1.5 1.5 0 002.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   phone: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><rect x="4.2" y="1.6" width="7.6" height="12.8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.1h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   camera: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2 5.2h2.6L5.8 3.4h4.4l1.2 1.8H14v7.6H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   pen: '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><path d="M2.5 13.5h11M4 10.5l7-7 2 2-7 7H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
@@ -1297,9 +1299,10 @@ function settingsModal() {
       },
       { type: 'heading', label: 'Reminders' },
       { name: 'buddy', label: 'Ant in the app', type: 'select', value: look.buddy, options: [['on', 'On'], ['off', 'Off']], half: true },
-      { name: 'desk', label: 'Ant on the desktop', type: 'select', value: look.desk, half: true,
+      LOCAL ? { name: 'desk', label: 'Ant on the desktop', type: 'select', value: look.desk, half: true,
         options: [['on', 'On, starts with Windows'], ['off', 'Off']],
-        hint: '<button type="button" class="link" data-act="buddy-try">Try it</button>' },
+        hint: '<button type="button" class="link" data-act="buddy-try">Try it</button>' }
+        : { type: 'html', html: '<div class="push-row" data-push><span class="spin" aria-hidden="true"></span></div>' },
       { name: 'r_morning', label: 'Morning plan', type: 'select', value: look.r_morning, options: hours(7, 11), half: true },
       { name: 'r_afternoon', label: 'Afternoon nudge', type: 'select', value: look.r_afternoon, options: hours(13, 17), half: true },
       { name: 'r_evening', label: 'Evening streak', type: 'select', value: look.r_evening, options: hours(18, 22), half: true },
@@ -1315,15 +1318,18 @@ function settingsModal() {
     ],
     submit: 'Save',
     // show theme, size and accent changes as you pick them; Cancel puts the old look back
-    onMount: root => root.addEventListener('change', () => {
-      const v = formValues(root.querySelector('form'));
-      applyLook({ theme: v.theme, accent: v.accent, size: v.size });
-    }),
+    onMount: root => {
+      root.addEventListener('change', () => {
+        const v = formValues(root.querySelector('form'));
+        applyLook({ theme: v.theme, accent: v.accent, size: v.size });
+      });
+      if (!LOCAL) pushDraw();
+    },
     onClose: () => applyLook(before),
     onSubmit: async v => {
       await api('POST', '/api/settings/look', {
         theme: v.theme, accent: v.accent, size: v.size, daily_xp: v.daily_xp,
-        buddy: v.buddy, desk: v.desk, r_morning: v.r_morning, r_afternoon: v.r_afternoon, r_evening: v.r_evening, r_journal: v.r_journal,
+        buddy: v.buddy, ...(LOCAL ? { desk: v.desk } : {}), r_morning: v.r_morning, r_afternoon: v.r_afternoon, r_evening: v.r_evening, r_journal: v.r_journal,
       });
       await api('POST', '/api/settings/ai', { key: v.key || '', model: v.model, clear_key: !!v.clear_key });
       const town = (v.town || '').trim();
@@ -1443,7 +1449,7 @@ function phoneDraw(P) {
           <li>Open Ant from your Home Screen and enter${code}</li>
         </ol></div>
       ${d.devices.length ? `<h3 class="f-head">Paired</h3><ul class="ph-devs">${d.devices.map(v => `<li>${ICON.phone}<b>${esc(v.name)}</b>
-          <span class="ph-small">since ${fmtDate(v.created.slice(0, 10))}${v.seen ? ` · ${seenAgo(v.seen)}` : ''}</span>
+          <span class="ph-small">since ${fmtDate(v.created.slice(0, 10))}${v.seen ? ` · ${seenAgo(v.seen)}` : ''}${v.push ? ' · reminders on' : ''}</span>
           <button type="button" class="link danger" data-act="phone-forget" data-id="${esc(v.id)}">Remove</button></li>`).join('')}</ul>` : ''}`;
   }
   if (html === P.html) return;
@@ -1480,6 +1486,69 @@ function pairScreen() {
   const inp = $('#main .pair-code');
   if (inp) inp.focus();
 }
+
+// ---------------------------------------------------------------- reminders on the phone
+
+// Settings on a phone: notifications from Ant on the PC (Web Push; on an iPhone only from the Home Screen app)
+const pushBox = () => $('#modal-root [data-push]');
+const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+async function pushState() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    return /iPhone|iPad/.test(navigator.userAgent) && navigator.standalone === false ? 'home' : 'none';
+  }
+  if (Notification.permission === 'denied') return 'denied';
+  const r = await api('GET', '/api/push');
+  return r.on && Notification.permission === 'granted' ? 'on' : 'off';
+}
+
+async function pushDraw() {
+  const box = pushBox();
+  if (!box) return;
+  let st;
+  try { st = await pushState(); } catch (ex) { box.innerHTML = `<span class="muted">${esc(ex.message)}</span>`; return; }
+  const b = pushBox();
+  if (!b) return;
+  b.innerHTML = `<span class="lbl">Reminders on this phone</span>` + ({
+    home: `<p class="hint">Add Ant to your Home Screen (Share, then Add to Home Screen) and open it from there to get reminders.</p>`,
+    none: `<p class="hint">This browser can't show Ant's reminders.</p>`,
+    denied: `<p class="hint">Notifications are off for Ant. Turn them on in the iPhone's Settings, under Notifications, Ant.</p>`,
+    off: `<div class="ph-row"><button type="button" class="btn primary" data-act="push-on">${ICON.bell} Turn on reminders</button></div>
+      <p class="hint">When nobody is at your PC, the reminders above come here. They go through Apple's push service, encrypted.</p>`,
+    on: `<div class="ph-row"><span>${ICON.bell}On</span><button type="button" class="btn" data-act="push-test">Send a test</button>
+      <button type="button" class="link" data-act="push-off">Turn off</button></div>`,
+  })[st];
+}
+
+async function pushOn() {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { await pushDraw(); return; }
+  const reg = await navigator.serviceWorker.ready;
+  const { key } = await api('GET', '/api/push');
+  const want = fromB64u(key);
+  let sub = await reg.pushManager.getSubscription();
+  const same = sub && sub.options && sub.options.applicationServerKey
+    && new Uint8Array(sub.options.applicationServerKey).every((v, i) => v === want[i]);
+  if (sub && !same) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  await api('POST', '/api/push/subscribe', { sub: sub.toJSON() });
+  toast('Reminders on');
+  await pushDraw();
+}
+
+async function pushOff() {
+  await api('POST', '/api/push/unsubscribe');
+  try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch {}
+  toast('Reminders off');
+  await pushDraw();
+}
+
+// a tapped notification: what it asked for (opening Ant, or the journal for a task)
+if (!LOCAL && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.do && S.st) buddyDo(e.data.do); });
+}
+const openedFor = new URLSearchParams(location.search).get('do');
+if (openedFor) history.replaceState(null, '', '/' + location.hash);
 
 // ---------------------------------------------------------------- the ant who reminds you
 
@@ -1544,7 +1613,8 @@ function openModal(html, o = {}) {
   const root = $('#modal-root');
   root.innerHTML = `<div class="modal-back${o.cls ? ' ' + o.cls : ''}"><div class="modal${o.wide ? ' wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
   S.modal = { onSubmit: o.onSubmit, onClose: o.onClose };
-  const first = root.querySelector('[autofocus]') || root.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), textarea, select');
+  // on a phone, focusing a field would pop the keyboard up over the dialog: only where it was asked for
+  const first = root.querySelector('[autofocus]') || (PHONE.matches ? null : root.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), textarea, select'));
   if (first) first.focus();
   if (o.onMount) o.onMount(root);
 }
@@ -2402,6 +2472,9 @@ const ACT = {
   'phone-code': () => phoneCall('POST', '/api/phone/code'),
   'phone-off': (d, el) => { busy(el, 'Stopping'); return phoneCall('POST', '/api/phone/off', null, el); },
   'phone-forget': d => phoneCall('POST', '/api/phone/forget', { id: d.id }),
+  'push-on': (d, el) => { busy(el, 'Turning on'); return pushOn().finally(() => unbusy(el)); },
+  'push-off': () => pushOff(),
+  'push-test': async (d, el) => { busy(el, 'Sending'); try { await api('POST', '/api/push/test'); toast('Sent: it shows up in a moment'); } finally { unbusy(el); } },
   'pair-here': () => {
     document.body.classList.remove('pairing');
     pairScreen.safari = true;
