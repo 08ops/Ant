@@ -95,16 +95,24 @@ function md(text, o = {}) {
 
 // ------------------------------------------------------------------ data
 
-async function api(method, path, body) {
+async function api(method, path, body, o = {}) {
+  // on a phone, a tick or a journal entry the PC can't take yet waits in the outbox
+  const keep = !LOCAL && !o.direct && Outbox.fits(method, path, body);
+  if (keep && S.offline) return Outbox.keep(method, path, body);
+  const json = body ? JSON.stringify(body) : undefined;
   let res;
   try {
-    res = await fetch(path, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'X-Ant': '1' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    // a PC that is off or asleep may never answer: on a phone, stop waiting after a while
+    const ms = LOCAL || method === 'GET' ? 0 : 8000 + (json ? json.length / 50 : 0);
+    const stop = ms ? new AbortController() : null;
+    const timer = stop && setTimeout(() => stop.abort(), ms);
+    try {
+      res = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-Ant': '1' }, body: json, signal: stop && stop.signal });
+    } finally { clearTimeout(timer); }
   } catch {
-    throw new Error(LOCAL ? "Can't reach Ant's server" : "Can't reach Ant on your PC");
+    if (!LOCAL && !S.offline) S.offline = Date.now();     // until Ant answers again, keep changes here at once
+    if (keep) return Outbox.keep(method, path, body);
+    throw Object.assign(new Error(LOCAL ? "Can't reach Ant's server" : "Can't reach Ant on your PC"), { offline: true });
   }
   // on a phone, the service worker hands back the last state it kept when the PC can't be reached
   if (path === '/api/state') S.offline = res.headers.get('X-Ant-Offline') ? (Date.parse(res.headers.get('X-Ant-Offline')) || Date.now()) : 0;
@@ -115,9 +123,81 @@ async function api(method, path, body) {
     throw Object.assign(new Error(data.error), { pair: true });
   }
   if (!res.ok) throw new Error(data.error || res.statusText);
-  if (data.state) setState(data.state, method !== 'GET');
+  if (data.state) {
+    if (Outbox.count) Outbox.apply(data.state);
+    setState(data.state, method !== 'GET');
+  }
+  if (path === '/api/state' && !S.offline && Outbox.count) setTimeout(() => Outbox.flush(), 0);
   return data;
 }
+
+// The phone's outbox. Ticking a task off or adding a journal entry (with its photos) while the PC can't be
+// reached is kept on the phone, in IndexedDB, shown as done straight away, and sent in order once Ant answers.
+const Outbox = (() => {
+  let items = [], sending = false, dbp = null;
+  const open = () => dbp || (dbp = new Promise((ok, no) => {
+    const r = indexedDB.open('ant-outbox', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id', autoIncrement: true });
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => { dbp = null; no(r.error); };
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((ok, no) => {
+      const t = db.transaction('q', mode), req = fn(t.objectStore('q'));
+      t.oncomplete = () => ok(req.result);
+      t.onerror = () => no(t.error);
+    });
+  };
+  // a task ticked (or unticked) here shows that way until the PC has it
+  function tick(st, id, status) {
+    const t = st.tasks.find(x => x.id === id);
+    if (!t) return;
+    t.status = status;
+    const list = st.schedule[st.today] || [];
+    if (status === 'done') {
+      st.schedule[st.today] = list.filter(e => e.task_id !== id);
+      if (!st.done_today.includes(id)) st.done_today.push(id);
+    } else st.done_today = st.done_today.filter(x => x !== id);
+  }
+  const taskId = path => +(path.match(/^\/api\/tasks\/(\d+)$/) || [])[1];
+  return {
+    get count() { return items.length; },
+    get sending() { return sending; },
+    fits: (method, path, body) => (method === 'PATCH' && taskId(path) && body && Object.keys(body).join() === 'status')
+      || (method === 'POST' && path === '/api/commits'),
+    async load() { items = (await run('readonly', s => s.getAll())) || []; },
+    async keep(method, path, body) {
+      const item = { method, path, body, at: new Date().toISOString() };
+      item.id = await run('readwrite', s => s.add(item));
+      items.push(item);
+      if (taskId(path)) { tick(S.st, taskId(path), body.status); S.I = index(S.st); }
+      render();
+      return { queued: true };
+    },
+    apply(st) { items.forEach(it => { if (taskId(it.path)) tick(st, taskId(it.path), it.body.status); }); },
+    async flush() {
+      if (sending || !items.length) return;
+      sending = true;
+      render();
+      let sent = 0;
+      const refused = [];
+      try {
+        for (const it of [...items]) {
+          try { await api(it.method, it.path, it.body, { direct: true }); sent++; }
+          catch (ex) {
+            if (ex.offline) break;
+            refused.push(ex.message);          // Ant turned it down (the task was deleted on the PC, say): let it go
+          }
+          await run('readwrite', s => s.delete(it.id));
+          items = items.filter(x => x.id !== it.id);
+        }
+      } finally { sending = false; render(); }
+      if (refused.length) toast(`${plural(refused.length, 'change')} couldn't be saved: ${refused[0]}`, 'error');
+      else if (sent) toast(`Sent ${plural(sent, 'change')} to your PC`);
+    },
+  };
+})();
 
 function index(st) {
   const I = {
@@ -297,8 +377,11 @@ function render() {
   $('#tabbar').innerHTML = renderTabbar();
   const view = S.route.view;
   document.body.classList.toggle('m-goals', view === 'goals');
-  $('#offline').innerHTML = S.offline ? `${ICON.cloud}<span>Can't reach your PC · Ant as of ${new Date(S.offline).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : '';
-  $('#offline').hidden = !S.offline;
+  const waiting = Outbox.count ? plural(Outbox.count, 'change') + ' waiting' : '';
+  $('#offline').innerHTML = S.offline
+    ? `${ICON.cloud}<span>Can't reach your PC · ${waiting || `Ant as of ${new Date(S.offline).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}</span>`
+    : waiting ? `${Outbox.sending ? '<span class="spin" aria-hidden="true"></span>' : ICON.cloud}<span>${Outbox.sending ? 'Sending to your PC' : waiting}</span>` : '';
+  $('#offline').hidden = !S.offline && !waiting;
   main.innerHTML = view === 'goals' ? '' : `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
   mountHill();
   mount3d();
@@ -1772,8 +1855,8 @@ function entryModal(o = {}) {
         toast('Saved');
       } else {
         if (!b.raw.trim() && !b.body.trim() && !photos.length && !b.minutes && !Object.keys(b.amounts).length) throw new Error('Write something, add a photo, or log some time.');
-        await api('POST', '/api/commits', { ...b, goal_id: E.gid, milestone_id: v.milestone_id || null, photos });
-        toast('Added to your journal');
+        const r = await api('POST', '/api/commits', { ...b, goal_id: E.gid, milestone_id: v.milestone_id || null, photos });
+        toast(r.queued ? "Saved on your phone until your PC is back" : 'Added to your journal');
       }
     },
   });
@@ -2887,13 +2970,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.st && !S.modal) api('GET', '/api/state').catch(() => {});
 });
 
-setInterval(() => { if (S.offline && document.visibilityState === 'visible') api('GET', '/api/state').catch(() => {}); }, 30000);
-addEventListener('online', () => { if (S.offline) api('GET', '/api/state').catch(() => {}); });
+setInterval(() => { if ((S.offline || Outbox.count) && document.visibilityState === 'visible') api('GET', '/api/state').catch(() => {}); }, 30000);
+addEventListener('online', () => { if (S.offline || Outbox.count) api('GET', '/api/state').catch(() => {}); });
 
 // on a phone, keep Ant's pages and the last state so it opens even when the PC can't be reached
 if (!LOCAL && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-api('GET', '/api/state').catch(err => {
+(LOCAL ? Promise.resolve() : Outbox.load().catch(() => {})).then(() => api('GET', '/api/state')).catch(err => {
   if (err.pair) return;
   $('#main').innerHTML = `<div class="empty-card"><h2>Can't reach Ant's server</h2><p>${esc(err.message)}</p><p class="muted">Start it with <code>python main.py</code>.</p></div>`;
 });

@@ -138,8 +138,9 @@ this computer. A code lasts 10 minutes and five wrong tries end it. Each paired 
 same window, where **Remove** shuts it out and **Stop sharing** turns phone access off.
 
 On the phone, Ant has tabs along the bottom (Colony, Today, Goals, Journal), and Journal can take
-photos with the camera. The PC has to be on, with Ant running, for changes to reach it; when it can't
-be reached, the phone still opens Ant as it last saw it and says so.
+photos with the camera. The PC has to be on, with Ant running, for changes to reach it. When it can't
+be reached, the phone still opens Ant as it last saw it and says so; tasks you tick off and journal
+entries you add (photos too) are kept on the phone and sent as soon as the PC answers again.
 
 ## Layout
 
