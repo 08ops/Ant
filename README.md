@@ -137,13 +137,17 @@ Only devices paired this way get in, and only through your tailnet; Ant itself s
 this computer. A code lasts 10 minutes and five wrong tries end it. Each paired phone is listed in the
 same window, where **Remove** shuts it out and **Stop sharing** turns phone access off.
 
-On the phone, Ant has tabs along the bottom (Colony, Today, Goals, Journal), and Journal can take
-photos with the camera. The PC has to be on, with Ant running, for changes to reach it. When it can't
+On the phone, Ant is laid out like an iPhone app rather than the desktop squeezed down: a floating
+tab bar (Colony, Today, Goals, Journal), pages that slide in and go back with a swipe from the left
+edge, pull down to refresh, swipe a task to finish it or move it to tomorrow, press and hold for
+more, and forms as sheets you drag down to close. Journal can take photos with the camera. The gear
+on Today opens Settings, where every change applies at once. The PC has to be on, with Ant running,
+for changes to reach it. When it can't
 be reached, the phone still opens Ant as it last saw it and says so; tasks you tick off and journal
 entries you add (photos too) are kept on the phone and sent as soon as the PC answers again.
 
-To get reminders on the iPhone, open **Settings** in the Home Screen app and tap **Turn on reminders**
-(iPhones allow this only for web apps on the Home Screen, from iOS 16.4). The morning, afternoon,
+To get reminders on the iPhone, open **Settings** in the Home Screen app (the gear on Today) and turn
+on **Notifications** (iPhones allow this only for web apps on the Home Screen, from iOS 16.4). The morning, afternoon,
 evening and journal reminders then come to the phone as notifications whenever nobody has used the PC
 for 10 minutes; while you're at the PC, the ant there says them instead, and never both. They go
 through Apple's push service encrypted, so Apple can't read them.
@@ -182,7 +186,8 @@ with Ant on the PC, and when Ant starts again it asks the relay what it sent, so
   and `deploy.mjs`, which puts it on your Cloudflare account and connects Ant
 - `web/`: the interface (`app.js`), the anthill drawing (`hill.js`), the sky, weather and animals
   over it (`live.js`), the 3D model viewer (`view3d.js`, loaded only on the 3D tab), the first-run guide (`tour.js`),
-  the reminder ant (`buddy.js`), styles (`style.css`), and for the phone the service worker (`sw.js`),
+  the reminder ant (`buddy.js`), styles (`style.css`), and for the phone its screens, gestures and
+  sheets (`phone.js`, `phone.css`), the service worker (`sw.js`),
   `manifest.webmanifest` and `icons/` (rendered from `icons/icon.svg` by `node tools/app_icons.mjs`). `web/buddy/` holds the desktop ant's frames,
   rendered from `buddy.js` by `node tools/buddy_frames.mjs` (run it again after changing the drawing).
   `web/vendor/three.js` is [three.js](https://threejs.org) r188 (MIT) with its OrbitControls and
