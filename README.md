@@ -23,6 +23,12 @@ A personal tracker for what you're learning and building, made for documenting t
    the plan: when you plan something physical with **Copy prompt for Claude**, Claude adds a model
    of the finished build to its answer, and pasting the answer brings in the steps and the model
    together, each build step linked to its step. The planning skills below do the same.
+6. **Keep a page Claude made.** The 3D tab can also hold a page: an interactive page like a Claude
+   artifact, shown exactly as it is, in the tab, full window, or full screen on the phone. **Add a
+   page** takes its files, its folder or a `.zip` (drop them on it), or its pasted HTML;
+   **Copy prompt for Claude** asks Claude for one in the form Ant keeps. The page runs walled off
+   from Ant on its own origin, so it can't read your data. A goal can have a page and a model, with a
+   switch between them.
 
 **Colony** is the home page: your goals drawn as an anthill. Each goal is a tunnel and each step a
 room: finished rooms hold stores, the room you're on glows, and the faint outlines are still to dig.
@@ -58,7 +64,8 @@ python main.py --buddy      # just the desktop ant (it starts by itself when you
 
 Needs only Python 3.9+ (standard library). The app window uses Microsoft Edge or Chrome in app mode.
 Your data lives in `data/ant.db` (SQLite) and your photos in `data/photos/`. **Export** in the
-sidebar downloads your data as JSON; the photo files stay in `data/photos/`.
+sidebar downloads your data as JSON; the photo files stay in `data/photos/`, and projects' pages
+in `data/pages/`.
 
 The first time Ant opens, a short guide shows you around: a trail of ants points at each thing to
 click. **Guide** at the bottom of the sidebar plays it again.
@@ -121,7 +128,9 @@ sized to your time, and sends them to Ant. When you're building something physic
 robot, furniture, a birdhouse), it also makes a 3D model of the finished build for the goal's 3D tab,
 with its build steps linked to the plan. Ant opens on the new goal, the ant announces it with the
 first task, and the daily list and reminders take it from there. It can also add steps to a goal you
-already have, re-plan the steps you haven't started, or give a goal a 3D model.
+already have, re-plan the steps you haven't started, or give a goal a 3D model. Give it a claude.ai
+artifact link ("put this in my Pocket player goal") and it brings the artifact into Ant as the goal's
+page, or it builds a page for a goal itself.
 
 To use it in any folder, copy `skills/ant-plan` into `~/.claude/skills/`. It talks to Ant at
 `http://localhost:4268` (set `ANT_PORT` to change that), and if Ant isn't running it starts it from the
@@ -130,7 +139,8 @@ Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
 `skills/ant-goal-planner` is the same planner for Claude on the web or the phone app, where Claude can't
 reach Ant: upload the folder as a skill in claude.ai (Settings, Capabilities, Skills). Claude answers
 with the plan, and the 3D model when it fits, in one block to copy. In Ant, make the goal, choose
-**Paste a plan** on its page, and paste it.
+**Paste a plan** on its page, and paste it. Ask it for a page for a goal and it makes an artifact in
+the form Ant keeps; paste its HTML into **Add a page** on the goal's 3D tab.
 
 ## Ant on your phone
 
@@ -185,9 +195,10 @@ with Ant on the PC, and when Ant starts again it asks the relay what it sent, so
 
 - `main.py`: server and desktop window
 - `skills/ant-plan/`: the Claude Code skill that plans a goal into Ant (`scripts/ant.py` talks to Ant;
-  `references/model.md` is how to write a 3D model); `skills/ant-goal-planner/`: the same for claude.ai
+  `references/model.md` is how to write a 3D model, `references/page.md` a page);
+  `skills/ant-goal-planner/`: the same for claude.ai
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
-  reading pasted plans (`plantext.py`), reading 3D models (`scene.py`), Gemini (`ai.py`), sample data (`sample.py`)
+  reading pasted plans (`plantext.py`), reading 3D models (`scene.py`), projects' pages (`page.py`), Gemini (`ai.py`), sample data (`sample.py`)
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;
   `ant/weather.py`: the weather over the colony (Open-Meteo); `ant/remote.py`: phone access through
   Tailscale and pairing; `ant/push.py`: reminders as phone notifications (Web Push, with its

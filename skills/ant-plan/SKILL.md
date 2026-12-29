@@ -1,6 +1,6 @@
 ---
 name: ant-plan
-description: Turn a few words about something the user wants to learn, practise, build, train for or start doing ("I want to learn guitar", "get me ready for a 10k", "learn Japanese by summer") into a full plan inside Ant, their goal-tracking app on this computer. It asks the few questions that matter, writes a path of steps with bite-sized tasks (and, when they're building something physical, a 3D model of it), and sends it to Ant, which schedules the days and reminds them. Use it whenever the user states a personal goal they want planned, scheduled, tracked or "put in Ant", even when they say only a few words or don't name Ant, including projects to build ("make a plant-watering robot"), and when they want to add steps to, re-plan or add a 3D model to a goal already in Ant. Don't use it to teach the subject right now, or to plan code work inside a repository.
+description: Turn a few words about something the user wants to learn, practise, build, train for or start doing ("I want to learn guitar", "get me ready for a 10k", "learn Japanese by summer") into a full plan inside Ant, their goal-tracking app on this computer. It asks the few questions that matter, writes a path of steps with bite-sized tasks (and, when they're building something physical, a 3D model of it), and sends it to Ant, which schedules the days and reminds them. Use it whenever the user states a personal goal they want planned, scheduled, tracked or "put in Ant", even when they say only a few words or don't name Ant, including projects to build ("make a plant-watering robot"), and when they want to add steps to, re-plan or add a 3D model to a goal already in Ant, or put a page in a goal: a claude.ai artifact link ("put this artifact in Ant") or an interactive page you build for it. Don't use it to teach the subject right now, or to plan code work inside a repository.
 ---
 
 # Plan a goal into Ant
@@ -128,6 +128,7 @@ the reminder times.
 - A goal without a model can get one later: `ant.py model <goal_id> model.json` (a model file on its own,
   where `"ant": n` is the goal's step n as `ant.py goal <goal_id>` numbers them). It replaces any model
   the goal had.
+- `ant.py page <goal_id> <path>` gives a goal a page (see the end of this file).
 - `ant.py open <goal_id>` shows a goal in the window.
 
 If the report has a "model note", a part didn't come out as meant: fix the model and send it again with
@@ -142,3 +143,12 @@ In a few lines: the goal, its steps (one short line each), the expected finish d
 when, and the reminder times. If you sent a model, say in one line that the goal's 3D tab shows it.
 Mention they can change the hours, the deadline or the reminders in Ant (edit the goal, or Settings →
 Reminders), or ask you to make it lighter, harder or more hands-on.
+
+## A page for a goal
+
+A goal can also hold a page: a web page shown as it is on its 3D tab, the same thing as a claude.ai
+artifact (an `index.html` and the files beside it). When the user gives an artifact link to put in Ant, or
+asks you to make a page for a goal, read `references/page.md` (in this skill's folder): it says how to
+fetch an artifact's files, the format a page has to follow, and how to send it with
+`ant.py page <goal_id> <folder, .html or .zip>`. This needs no questions beyond which goal, when that isn't
+clear. Afterwards, tell them in a line that it's on the goal's 3D tab.

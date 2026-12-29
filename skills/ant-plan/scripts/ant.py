@@ -6,9 +6,12 @@
     python ant.py steps <goal_id> plan.json    add steps to a goal you already have (--replace: swap the
                                                steps you haven't started for these)
     python ant.py goal <goal_id>               a goal's steps, numbered, with their tasks, and whether it has
-                                               a 3D model
+                                               a 3D model and a page
     python ant.py model <goal_id> model.json   give a goal a 3D model (or replace its model); "ant": n in its
                                                build steps is the goal's step n, as `goal` numbers them
+    python ant.py page <goal_id> <path>        give a goal a page (or replace its page): a web page shown on
+                                               its 3D tab, like a claude.ai artifact. <path> is the page's
+                                               folder (with index.html), one .html file or a .zip
     python ant.py open <goal_id>               show a goal in the Ant window
 
 plan.json (or "-" to read it from stdin):
@@ -434,7 +437,8 @@ def show_goal(gid):
     print(f"Goal #{gid}: {g['icon'] + ' ' if g['icon'] else ''}{g['title']} [{g['kind']}, {g['status']}]"
           + (f", why: {g['why']}" if g.get("why") else ""))
     print(f"  {g['hours_per_week']:g} h/week" + (f", target {g['target_date']}" if g.get("target_date") else "")
-          + f"; 3D model: {'yes' if g.get('has_scene') else 'none'}")
+          + f"; 3D model: {'yes' if g.get('has_scene') else 'none'}"
+          + f"; page: {g['page']['title'] if g.get('page') else 'none'}")
     for i, mid in enumerate(goal_steps(st, gid), 1):
         m = next(x for x in st["milestones"] if x["id"] == mid)
         print(f"  {i}. {m['title']}{' (done)' if m['status'] == 'done' else ''}")
@@ -448,6 +452,62 @@ def set_model(gid, path):
     started = ensure_running()
     print(send_model(gid, model))
     print("Window:", show(f"goal:{gid}", started))
+
+
+PAGE_MAX_BYTES = 17 * 1024 * 1024
+PAGE_MAX_FILES = 400
+PAGE_SKIP = re.compile(r"(^|/)(\.[^/]*|__MACOSX|node_modules|Thumbs\.db|desktop\.ini)(/|$)", re.I)
+
+
+def page_files(path):
+    """The page's files as (served path, bytes): a folder's files, or one .html or .zip as it is."""
+    path = os.path.abspath(os.path.expanduser(path))
+    if os.path.isfile(path):
+        if not re.search(r"\.(html?|zip)$", path, re.I):
+            raise Fail(f"{os.path.basename(path)} isn't a page: give its folder, its .html file or a .zip")
+        with open(path, "rb") as fh:
+            return [(os.path.basename(path), fh.read())]
+    if not os.path.isdir(path):
+        raise Fail(f"there's nothing at {path}")
+    out, total = [], 0
+    for top, dirs, names in os.walk(path):
+        dirs[:] = sorted(d for d in dirs if not PAGE_SKIP.search(d))
+        for name in sorted(names):
+            rel = os.path.relpath(os.path.join(top, name), path).replace(os.sep, "/")
+            if PAGE_SKIP.search(rel):
+                continue
+            with open(os.path.join(top, name), "rb") as fh:
+                data = fh.read()
+            out.append((rel, data))
+            total += len(data)
+            if len(out) > PAGE_MAX_FILES:
+                raise Fail(f"that folder has more than {PAGE_MAX_FILES} files: is it the page's own folder?")
+            if total > PAGE_MAX_BYTES:
+                raise Fail("that page is more than 17 MB")
+    if not any(rel.lower() in ("index.html", "index.htm") for rel, _ in out):
+        raise Fail(f"{path} has no index.html: the page needs one, the file that opens first")
+    return out
+
+
+def kb(n):
+    return f"{max(1, round(n / 1024))} KB" if n < 1024 * 1024 else f"{n / 1048576:.1f} MB"
+
+
+def set_page(gid, path):
+    import base64
+    files = page_files(path)
+    started = ensure_running()
+    body = {"files": [{"path": rel, "b64": base64.b64encode(data).decode("ascii")} for rel, data in files]}
+    try:
+        r = call("POST", f"/api/goals/{gid}/page", body, timeout=120)
+    except Fail as e:
+        if str(e) == "Ant said: not found":
+            raise Fail("this Ant is older than pages: restart Ant once (close it and open it from the Desktop "
+                       "shortcut), then run this again") from None
+        raise
+    p = r["page"]
+    print(f"Page: {p['title']}, {plural(p['files'], 'file')}, {kb(p['bytes'])}, on goal #{gid}'s 3D tab")
+    print("Window:", show(f"goal:{gid}/3d", started))
 
 
 def main(argv):
@@ -471,6 +531,8 @@ def main(argv):
         show_goal(int(args[1]))
     elif cmd == "model" and len(args) == 3 and args[1].isdigit():
         set_model(int(args[1]), args[2])
+    elif cmd == "page" and len(args) == 3 and args[1].isdigit():
+        set_page(int(args[1]), args[2])
     elif cmd == "open" and len(args) == 2 and args[1].isdigit():
         started = ensure_running()
         print("Window:", show(f"goal:{args[1]}", started))

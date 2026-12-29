@@ -1,13 +1,13 @@
 ---
 name: "ant-goal-planner"
-description: "Turns a goal, roadmap, syllabus or topic list into a realistic plan in Ant's import format, with a 3D model of the finished build when it's something physical. Use when the user mentions Ant, wants a goal or a project to build planned into tasks, or says next, shorter or redo a step."
+description: "Turns a goal, roadmap, syllabus or topic list into a realistic plan in Ant's import format, with a 3D model of the finished build when it's something physical, and makes pages (artifacts) that Ant can show on a goal. Use when the user mentions Ant, wants a goal or a project to build planned into tasks, wants an artifact or page for a goal in Ant, or says next, shorter or redo a step."
 ---
 
 # Ant goal planner
 
 Turn goals and roadmaps into plans for Ant, the user's goal-tracking app. Ant reads the plan, spreads the tasks over the user's days and sends reminders. So the plan has to parse in Ant's format, and it has to be realistic enough to follow.
 
-Give the plan in the chat reply, in a code block the user can copy. Don't make a file or document unless asked.
+Give the plan in the chat reply, in a code block the user can copy. Don't make a file or document unless asked. A page for Ant (below) is the exception: it's an artifact.
 
 ## What the user might send
 
@@ -138,6 +138,18 @@ Shaped like this (a different project):
   ]
 }
 ```
+
+## A page for Ant
+
+A goal in Ant can hold one page, shown as it is on the goal's 3D tab, on the PC and on the iPhone. When the user wants an interactive page for a goal (an explainer, a 3D model to take apart, a simulator, or an artifact "for Ant"), make it as an HTML artifact that follows the rules Ant keeps pages by, so it works the same there:
+
+- One self-contained HTML file, with its scripts and styles inline, is best: it comes over by pasting. Other files beside it, linked by relative paths, are fine when it needs them.
+- Libraries and fonts from cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com or Google Fonts, with pinned versions (three@0.160.0 works well for 3D).
+- No localStorage, sessionStorage, IndexedDB or cookies (they throw in Ant), and no sign-ins, server or Claude features. Keep state in memory.
+- It fills the window from a phone 390 px wide to a wide desktop, and works by touch as well as with a mouse.
+- Links to other sites open in a new tab. Under 17 MB in all.
+
+Build it around the goal: what it is, how it works, how to build or do it, using their steps when you know them. Then tell them in one line how to bring it over: in Ant, open the goal's 3D tab, choose **Add a page** and paste the page's HTML (or drop its files). With Claude Code and the ant-plan skill, "put this artifact in Ant" with its link does it for them.
 
 ## Check before sending
 

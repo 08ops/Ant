@@ -1196,7 +1196,7 @@ function pagePrompt(g) {
     '- index.html, plus any files it uses beside it (scripts, styles, pictures, sounds, 3D models), linked by relative paths such as "scene.js". One index.html with everything inline is the easiest to bring over; more files are fine.',
     '- Libraries and fonts from cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com or Google Fonts are fine.',
     '- It runs walled off from Ant: localStorage, sessionStorage, IndexedDB and cookies are not available (using them throws), and neither are sign-ins, a server or Claude\'s own features. Keep what it remembers in memory.',
-    '- It fills the window, from a phone 390 px wide to a wide desktop window.',
+    '- It fills the window, from a phone 390 px wide to a wide desktop window, and works by touch as well as with a mouse.',
     '- Links to other sites open in a new tab. All the files together stay under 17 MB.',
   ]);
 }
