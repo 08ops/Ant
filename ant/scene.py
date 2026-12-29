@@ -345,9 +345,9 @@ def normalise(raw, milestones=()):
             n = int(n)
         except (TypeError, ValueError):
             n = 0
-        if 1 <= n <= len(ms):
+        if 1 <= n <= len(ms) and ms[n - 1]:
             st["ms"] = ms[n - 1]
-        elif s.get("ms") in ms:
+        elif s.get("ms") and s["ms"] in ms:
             st["ms"] = s["ms"]
         steps.append(st)
 

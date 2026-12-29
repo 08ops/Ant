@@ -635,8 +635,19 @@ def suggest(db, body, gid):
 
 @route("POST", r"/api/plan/parse", locked=False)
 def parse_plan(db, body):
-    """Read a plan pasted from Claude (or anywhere) into steps and tasks, for a preview. Saves nothing."""
-    return {"plan": plantext.parse_plan(_s(body, "text", 40000))}
+    """Read a plan pasted from Claude (or anywhere) into steps and tasks, for a preview. Saves nothing.
+    A 3D model of what's being built can come after the steps: it's read too, and handed back as text
+    for the roadmap call to save once the steps exist."""
+    text, model = plantext.split_model(_s(body, "text", 40000 + scene.MAX_TEXT))
+    plan = plantext.parse_plan(text[:40000])
+    if model:
+        try:
+            sc, warnings = scene.parse(model)
+            plan["model"] = {"text": model, "title": sc["title"], "parts": len(sc["parts"]),
+                             "steps": len(sc["steps"]), "warnings": warnings}
+        except scene.SceneError as e:
+            plan["model"] = {"error": str(e)}
+    return {"plan": plan}
 
 
 def _scene_steps(db, gid):
@@ -1112,7 +1123,27 @@ def apply_roadmap(db, body, gid):
     made = insert_roadmap(db, gid, milestones)
     src = {"gemini": "Gemini", "claude": "Claude", "pasted": "your own plan"}.get(body.get("source"), "built-in roadmap")
     log_commit(db, gid, "plan", f"Planned {len(made)} step{'s' if len(made) != 1 else ''} ({src})")
-    return {"milestone_ids": made}
+    out = {"milestone_ids": made}
+    text = _s(body, "scene", scene.MAX_TEXT + 1)
+    if text:
+        # the model came with the plan: its "ant": n is the plan's step n, which may not have been kept
+        picked = body.get("picked")
+        if not (isinstance(picked, list) and len(picked) == len(made)):
+            picked = list(range(1, len(made) + 1))
+        ms = [None] * max([0] + [p for p in picked if isinstance(p, int) and 0 < p <= 100])
+        for p, mid in zip(picked, made):
+            if isinstance(p, int) and 0 < p <= len(ms):
+                ms[p - 1] = mid
+        try:
+            model, warnings = scene.parse(text, ms)
+        except scene.SceneError as e:
+            out["scene_error"] = str(e)    # the steps are in; the model can be pasted again on the 3D tab
+        else:
+            db.run("UPDATE goals SET scene=?, scene_at=? WHERE id=?",
+                   (json.dumps(model, ensure_ascii=False, separators=(",", ":")), now_iso(), gid))
+            out["scene"] = {"parts": len(model["parts"]), "steps": len(model["steps"]),
+                            "linked": sum(1 for s in model["steps"] if s.get("ms")), "warnings": warnings}
+    return out
 
 
 # milestones -------------------------------------------------------------------

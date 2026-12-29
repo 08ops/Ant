@@ -77,6 +77,48 @@ def _classify(line):
     return ("t", 0, s)
 
 
+def _json_end(text, a):
+    """Where the JSON object starting at text[a] ('{') ends (just past its '}'), or -1. Strings are skipped."""
+    depth, quote, esc = 0, False, False
+    for i in range(a, len(text)):
+        ch = text[i]
+        if quote:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                quote = False
+        elif ch == '"':
+            quote = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if not depth:
+                return i + 1
+    return -1
+
+
+def split_model(text):
+    """A plan can come with a 3D model of what's being built: a JSON object with "parts", after the steps,
+    in its own ```json block or in the plan's block. Returns (the plan without it, the model's JSON or "")."""
+    text = (text or "").replace("\r\n", "\n")
+    for m in re.finditer(r"^[ \t]*\{", text, re.M):
+        a = m.end() - 1
+        b = _json_end(text, a)
+        if b < 0 or not re.search(r'"parts"\s*:', text[a:b]):
+            continue
+        before, after = text[:m.start()], text[b:]
+        # a fence that opens just before the model and closes just after it goes with it
+        fb = re.search(r"^[ \t]*```[ \t]*(?:json|JSON)?[ \t]*\n\s*\Z", before, re.M)
+        fa = re.match(r"\s*```[ \t]*(?=\n|\Z)", after)
+        if fb and fa and len(re.findall(r"^[ \t]*```", before[:fb.start()], re.M)) % 2 == 0:
+            before, after = before[:fb.start()], after[fa.end():]
+        return (before.rstrip() + "\n" + after.lstrip("\n")).strip(), text[a:b]
+    return text, ""
+
+
 def parse_plan(text):
     """Returns {"title", "milestones": [{title, detail, tasks: [{title, est_min}], resources: []}], "notes"}."""
     rows = (text or "").replace("\r\n", "\n").split("\n")

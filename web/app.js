@@ -1177,6 +1177,28 @@ const SCENE_EXAMPLE = `{
   ]
 }`;
 
+// how to write a 3D model, for the 3D tab's prompt and for a plan that comes with one
+const sceneRules = ant => [
+  'How to build the model:',
+  '- Model the finished project as it really looks, with real sizes in millimetres and real names (ESP32 DevKit, 220 Ω resistor, 18 mm plywood). Leave out screws and tiny details unless they matter.',
+  '- x runs to the right, y up, z toward the viewer; the ground is y = 0.',
+  '- "size" is [width (x), height (y), depth (z)]; round shapes take [diameter, height]; a wheel takes [diameter, width] with its axle along x.',
+  '- "at" is the centre of the part. "on": "<id>" rests it on top of that part (its y is then worked out for you; x and z still place it).',
+  '- "rot" turns a part in degrees around x, y and z: [0, 0, 90] lays a cylinder on its side; [10, 0, 0] tips its front edge down, as on a roof.',
+  '- Rest things on each other with "on" wherever you can. A part without "on" needs its real height above the ground, counting everything under it.',
+  '- Connect electrical parts with wires: {"shape": "wire", "from": "esp:GPIO4", "to": "relay:IN", "flow": "signal"}. Ant routes them; the text after ":" names the pin. Give "path": [[x, y, z], ...] only when the route matters (and for rods, which always need one).',
+  '- "flow" sends pulses along a wire or rod: power, ground, data, signal, fluid, air or heat. "spin" turns motors, wheels and propellers (revolutions per minute).',
+  '- "about": one or two plain sentences on what the part does or what to watch out for.',
+  `- "steps": the order to build it in, each adding parts by id; every part belongs to one step. "ant" is the number of ${ant} it belongs to.`,
+  '- "how": 3 to 6 short stops that explain how it works, each with the parts it is about in "focus". Follow the power and the signals; for a physical build, the loads, joints and moving parts.',
+  '',
+  'Shapes:',
+  '- Any build: box, plate, case (open-top box, "wall" sets its thickness), cylinder, tube (hollow), sphere, cone, wedge (a roof or ramp), ring, rod (straight pieces through "path", "size": [diameter]).',
+  '- Electronics: board (any PCB or module), chip, led, resistor, capacitor, button, screen, battery, breadboard, motor, wire ("size": [diameter]).',
+  '- Moving parts: wheel, propeller ("blades": 2 to 6).',
+  'Each part may also have "color" (#hex or a name), "material" (metal, wood, plastic, glass or rubber), "opacity" (0.1 to 1, for see-through cases), "label" (a short tag), and "glow": true (a lit LED or screen).',
+];
+
 function scenePrompt(g, model) {
   const ms = chambersOf(g.id);
   const steps = ms.map((m, i) => {
@@ -1199,24 +1221,7 @@ function scenePrompt(g, model) {
     entries.length ? `\nWhat my journal says I actually did (oldest first):\n${entries.join('\n')}` : null,
     model ? `\nThis is the model as it stands. Keep the ids of parts that are still right, change what my journal shows is different, and add what is new:\n\`\`\`json\n${sceneText(g, model)}\n\`\`\`` : null,
     '',
-    'How to build the model:',
-    '- Model the finished project as it really looks, with real sizes in millimetres and real names (ESP32 DevKit, 220 Ω resistor, 18 mm plywood). Leave out screws and tiny details unless they matter.',
-    '- x runs to the right, y up, z toward the viewer; the ground is y = 0.',
-    '- "size" is [width (x), height (y), depth (z)]; round shapes take [diameter, height]; a wheel takes [diameter, width] with its axle along x.',
-    '- "at" is the centre of the part. "on": "<id>" rests it on top of that part (its y is then worked out for you; x and z still place it).',
-    '- "rot" turns a part in degrees around x, y and z: [0, 0, 90] lays a cylinder on its side; [10, 0, 0] tips its front edge down, as on a roof.',
-    '- Rest things on each other with "on" wherever you can. A part without "on" needs its real height above the ground, counting everything under it.',
-    '- Connect electrical parts with wires: {"shape": "wire", "from": "esp:GPIO4", "to": "relay:IN", "flow": "signal"}. Ant routes them; the text after ":" names the pin. Give "path": [[x, y, z], ...] only when the route matters (and for rods, which always need one).',
-    '- "flow" sends pulses along a wire or rod: power, ground, data, signal, fluid, air or heat. "spin" turns motors, wheels and propellers (revolutions per minute).',
-    '- "about": one or two plain sentences on what the part does or what to watch out for.',
-    '- "steps": the order to build it in, each adding parts by id; every part belongs to one step. "ant" is the number of my step it belongs to.',
-    '- "how": 3 to 6 short stops that explain how it works, each with the parts it is about in "focus". Follow the power and the signals; for a physical build, the loads, joints and moving parts.',
-    '',
-    'Shapes:',
-    '- Any build: box, plate, case (open-top box, "wall" sets its thickness), cylinder, tube (hollow), sphere, cone, wedge (a roof or ramp), ring, rod (straight pieces through "path", "size": [diameter]).',
-    '- Electronics: board (any PCB or module), chip, led, resistor, capacitor, button, screen, battery, breadboard, motor, wire ("size": [diameter]).',
-    '- Moving parts: wheel, propeller ("blades": 2 to 6).',
-    'Each part may also have "color" (#hex or a name), "material" (metal, wood, plastic, glass or rubber), "opacity" (0.1 to 1, for see-through cases), "label" (a short tag), and "glow": true (a lit LED or screen).',
+    ...sceneRules('my step'),
     '',
     `Keep it between 10 and 150 parts. Reply with only the JSON, in one \`\`\`json block, shaped like this example (which is a different project):`,
     '```json',
@@ -1990,6 +1995,8 @@ function planPrompt(g, request) {
   const have = chambersOf(g.id);
   const kind = (KIND_OPTS.find(k => k[0] === g.kind) || [0, ''])[1].toLowerCase();
   const level = (LEVEL_OPTS.find(l => l[0] === g.level) || [0, ''])[1];
+  // a first plan for something physical comes with a 3D model of it, for the goal's 3D tab
+  const model = !have.length && !g.has_scene && g.kind !== 'habit';
   return lines([
     `Help me plan this: ${request || g.title}`,
     '',
@@ -2001,10 +2008,21 @@ function planPrompt(g, request) {
     '',
     'Break it into a path of 4 to 10 steps, in order. Give each step 3 to 7 small tasks I can finish in one sitting (15 to 90 minutes each, most 20 to 45). Start each task with a verb. Make most steps include something hands-on that I could photograph or screenshot for my journal.',
     '',
-    'Reply with only the plan, in exactly this format:',
+    `Reply with only the plan${model ? ' (and the 3D model below, if it applies)' : ''}, in exactly this format:`,
     '## Step title',
     '- Task (30m)',
     '- Task (45m)',
+    ...(model ? [
+      '',
+      'If what I want is to build something physical (electronics, a robot, a vehicle, furniture, a structure, a machine), also make a 3D model of the finished build, so Ant can show it on the 3D tab with every part clickable. Put it after the plan, in one ```json block. If it isn\'t something physical, leave the model out.',
+      '',
+      ...sceneRules('the step in your plan'),
+      '',
+      'Keep the model between 10 and 150 parts, shaped like this example (which is a different project):',
+      '```json',
+      SCENE_EXAMPLE,
+      '```',
+    ] : []),
   ]);
 }
 
@@ -2018,13 +2036,18 @@ function drawPlan(root, P) {
   const total = ms.reduce((a, m) => a + m.tasks.reduce((b, t) => b + t.est_min, 0), 0);
   const has = chambersOf(P.gid).length > 0;
   const src = s.source === 'gemini' ? `${ICON.spark} From Gemini` : s.source === 'pasted' ? 'From your plan' : 'Built-in plan';
+  const md = ms.length && s.model;
+  const model = !md ? '' : md.error ? `<p class="warnbox">The 3D model couldn't be read: ${esc(md.error)}</p>`
+    : `<label class="sugg sugg-3d"><input type="checkbox" name="model" checked>
+        <div><div class="sg-t"><b>${ICON.cube} 3D model</b><span class="muted small">${plural(md.parts, 'part')}</span></div>
+        <ul><li>${md.title ? `${esc(md.title)}, in ` : 'In '}${plural(md.steps, 'build step')}</li>${goalOf(P.gid).has_scene ? '<li>Replaces the model this goal has</li>' : ''}</ul></div></label>`;
   box.innerHTML = `
       ${ms.length ? `<p class="src">${src} · ${plural(ms.length, 'step')} · ${plural(nTasks, 'task')}${total ? ` · about ${fmtH(total)} of work` : ''}</p>` : ''}
       ${s.warning ? `<p class="warnbox">${esc(s.warning)}</p>` : ''}
       ${s.notes && (s.source !== 'pasted' || !ms.length) ? `<p class="notes">${esc(s.notes)}</p>` : ''}
       <div class="sugg-list">${ms.map((m, i) => `<label class="sugg"><input type="checkbox" name="pick${i}" checked>
           <div><div class="sg-t"><b>${esc(m.title)}</b><span class="muted small">${m.tasks.length ? fmtMin(m.tasks.reduce((a, t) => a + t.est_min, 0)) : 'no tasks yet'}</span></div>
-          <ul>${m.tasks.map(t => `<li>${esc(t.title)} <span class="muted">${fmtMin(t.est_min)}</span></li>`).join('')}</ul></div></label>`).join('')}</div>
+          <ul>${m.tasks.map(t => `<li>${esc(t.title)} <span class="muted">${fmtMin(t.est_min)}</span></li>`).join('')}</ul></div></label>`).join('')}${model}</div>
       ${ms.length && has ? `<div class="radio-row"><label><input type="radio" name="mode" value="append" checked> Add after my current steps</label>
         <label><input type="radio" name="mode" value="replace"> Replace steps I haven't started</label></div>` : ''}`;
   btn.disabled = !ms.length;
@@ -2106,12 +2129,17 @@ function planModal(gid, mode) {
     },
     onSubmit: async v => {
       const s = P.plans[P.mode];
-      const ms = ((s && s.milestones) || []).filter((_, i) => v['pick' + i]);
+      const picked = ((s && s.milestones) || []).map((_, i) => i).filter(i => v['pick' + i]);
+      const ms = picked.map(i => s.milestones[i]);
       if (!ms.length) throw new Error('Pick at least one step.');
-      await api('POST', `/api/goals/${gid}/roadmap`, { milestones: ms, mode: v.mode || 'append', source: s.source });
+      // the 3D model goes in with the steps, so its build steps can point at the ones just made
+      const scene = v.model && s.model && s.model.text ? { scene: s.model.text, picked: picked.map(i => i + 1) } : {};
+      const r = await api('POST', `/api/goals/${gid}/roadmap`, { milestones: ms, mode: v.mode || 'append', source: s.source, ...scene });
       S.sel[gid] = null;
       if (!(S.route.view === 'goal' && S.route.id === gid && S.route.tab === 'path')) go(`#/g/${gid}`);
-      toast(`Added ${plural(ms.length, 'step')}`);
+      if (r.scene) toast(`Added ${plural(ms.length, 'step')} and a 3D model`, null, { act: 'open-3d', id: gid, label: 'See it' });
+      else if (r.scene_error) toast(`Added ${plural(ms.length, 'step')}, but not the 3D model: ${r.scene_error}`, 'error');
+      else toast(`Added ${plural(ms.length, 'step')}`);
     },
   });
   S.modal.plan = P;
@@ -2421,6 +2449,7 @@ const ACT = {
     if (h) h.innerHTML = '<b>Prompt copied</b>';
   },
   'scene-edit': d => sceneModal(goalOf(d.id), 'edit'),
+  'open-3d': d => go(`#/g/${d.id}/3d`),
   'scene-clear': d => (S.modal && S.modal.v3p && S.modal.v3p.view && (S.modal.v3p.view.dispose(), S.modal.v3p.view = null), confirmModal('Remove this model?', 'The 3D model is deleted. Your steps and journal stay as they are, and Claude can make a new one any time.',
     'Remove it', () => api('POST', `/api/goals/${d.id}/scene`, { text: '' }).then(() => toast('Model removed')))),
   'story-copy': async d => { await copyText(storyPrompt(goalOf(d.id))); toast('Prompt copied'); },
