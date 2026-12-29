@@ -298,7 +298,7 @@ const Phone = (() => {
     const tab = r.tab || 'path';
     const open = isOpen(g);
     const parent = g.parent_id ? goalOf(g.parent_id) : null;
-    const has3d = g.kind === 'project' || g.has_scene || tab === '3d';
+    const has3d = g.kind === 'project' || g.has_scene || g.page || tab === '3d';
     const nRes = (S.I.resBy.get(g.id) || []).length;
     const tabs = [['path', 'Path'], ['journal', 'Journal'], ['story', 'Story'], ...(has3d ? [['3d', '3D']] : []), ...(nRes || tab === 'resources' ? [['resources', 'Resources']] : [])];
     const state = { paused: 'Paused', done: 'Finished', merged: 'Finished', archived: 'Archived' }[g.status];
@@ -540,6 +540,7 @@ const Phone = (() => {
     renderOffline();
     mountHill();
     mount3d();
+    mountPage();
     document.title = `${titleOf(hash) || 'Ant'} · Ant`;
     if (S.modal && S.modal.refresh) S.modal.refresh();
   }
@@ -1105,7 +1106,7 @@ const Phone = (() => {
       if (open) items.push(it(chambersOf(g.id).length ? 'Plan more steps' : 'Plan steps', null, 'plan', { id: g.id }), it('Add a step', null, 'add-ms', { goal: g.id }));
       if (open && !side) items.push(it('Start a side project', null, 'branch', { id: g.id }));
       items.push(it('Add a resource', null, 'add-res', { goal: g.id }));
-      if (!(g.kind === 'project' || g.has_scene)) items.push(it('3D model', null, 'p-seg', { h: `#/g/${g.id}/3d` }));
+      if (!(g.kind === 'project' || g.has_scene || g.page)) items.push(it('3D model', null, 'p-seg', { h: `#/g/${g.id}/3d` }));
       items.push(it('Edit goal', null, 'edit-goal', { id: g.id }));
       if (open && !side) items.push(it('Mark goal finished', null, 'finish-goal', { id: g.id }));
       if (!open && g.status !== 'merged') items.push(it('Reopen goal', null, 'reopen-goal', { id: g.id }));
@@ -1144,7 +1145,7 @@ const Phone = (() => {
       if (h.textContent.trim() && !h.querySelector('.open-claude')) h.insertAdjacentHTML('beforeend', '<a class="open-claude" data-url="https://claude.ai/new" role="link" tabindex="0">Open Claude</a>');
     }
   };
-  for (const k of ['plan-claude', 'entry-claude', 'scene-claude', 'scene-copy']) {
+  for (const k of ['plan-claude', 'entry-claude', 'scene-claude', 'scene-copy', 'page-claude']) {
     const desk = ACT[k];
     ACT[k] = async (d, el, e) => {
       await desk(d, el, e);

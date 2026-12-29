@@ -381,9 +381,11 @@ function render() {
   $('#side').innerHTML = renderSide();
   const view = S.route.view;
   renderOffline();
+  parkPage();
   main.innerHTML = view === 'goals' ? '' : `<div class="page${view === 'goal' ? ' wide' : ''}">${view === 'today' ? renderToday() : view === 'goal' ? renderGoal(goalOf(S.route.id)) : renderHill()}</div>`;
   mountHill();
   mount3d();
+  mountPage();
   main.scrollTop = y;
   document.title = view === 'goal' ? `${goalOf(S.route.id).title} · Ant` : view === 'today' ? 'Today · Ant' : 'Ant';
 }
@@ -727,7 +729,7 @@ function renderGoal(g) {
   const menu = [];
   if (open) menu.push(item('plan', ICON.spark, chambersOf(g.id).length ? 'Add more steps' : 'Plan steps'));
   if (open && !parent) menu.push(item('branch', ICON.side, 'Start a side project'));
-  const has3d = g.kind === 'project' || g.has_scene || tab === '3d';
+  const has3d = g.kind === 'project' || g.has_scene || g.page || tab === '3d';
   if (!has3d) menu.push(`<a class="menu-i" role="menuitem" tabindex="0" data-href="#/g/${g.id}/3d">${ICON.cube}3D model</a>`);
   menu.push(item('edit-goal', ICON.edit, 'Edit goal'));
   if (open && !parent) menu.push(item('finish-goal', ICON.check, 'Mark goal finished'));
@@ -1088,7 +1090,25 @@ function renderStory(g) {
 
 // ---------------------------------------------------------------- 3D model
 
+// the 3D tab: Claude's page for the project (like an artifact, shown as it is), Ant's own model, or both
+const V3SHOW = {};
 function render3d(g) {
+  const pg = g.page;
+  const show = pg && g.has_scene ? V3SHOW[g.id] || 'page' : pg ? 'page' : 'model';
+  const seg = pg && g.has_scene ? `<div class="seg v3-seg" role="tablist" aria-label="Show">${[['page', 'Page'], ['model', 'Model']].map(([k, l]) =>
+    `<button type="button" role="tab" data-act="v3-show" data-id="${g.id}" data-show="${k}" class="${show === k ? 'on' : ''}" aria-selected="${show === k}">${l}</button>`).join('')}</div>` : '';
+  if (show === 'page') {
+    const more = `<button type="button" class="link" data-act="page-add" data-id="${g.id}">${ICON.edit} Replace</button>
+        <button type="button" class="link" data-act="page-remove" data-id="${g.id}">${ICON.trash} Remove</button>`;
+    if (PHONE.matches) {     // the phone opens it full screen: the page is made for a whole screen
+      return seg + `<section class="pg-card"><span class="ss-icon">${ICON.cube}</span><h2>${esc(pg.title)}</h2>
+          <button type="button" class="btn primary big" data-act="page-full" data-id="${g.id}">Open</button>
+          <div class="pg-more">${more}</div></section>`;
+    }
+    return seg + `<section class="pg"><div class="pg-bar"><b>${esc(pg.title)}</b><span class="spacer"></span>${more}
+          <button type="button" class="btn sm" data-act="page-full" data-id="${g.id}">${ICON.up} Full window</button></div>
+        <div class="pg-slot" data-pg="${g.id}"></div></section>`;
+  }
   if (!g.has_scene) {
     const n = journalEntries(g).filter(c => c.kind !== 'plan' && c.doc).length, ms = chambersOf(g.id).length;
     const what = [ms ? plural(ms, 'step') : '', n ? entriesWord(n) : ''].filter(Boolean).join(' · ');
@@ -1096,10 +1116,167 @@ function render3d(g) {
         <span class="ss-icon">${ICON.cube}</span>
         <h2>See it in 3D</h2>
         ${what ? `<p class="ss-what">${what}</p>` : ''}
-        <div class="row"><button class="btn primary big" data-act="scene-claude" data-id="${g.id}">${ICON.copy} Make it with Claude</button></div>
+        <div class="row"><button class="btn primary big" data-act="scene-claude" data-id="${g.id}">${ICON.copy} Make it with Claude</button>
+          <button class="btn big" data-act="page-add" data-id="${g.id}">${ICON.plus} Add a page</button></div>
       </section>`;
   }
-  return `<div class="v3d-slot" data-v3d="${g.id}"></div>`;
+  return seg + `<div class="v3d-slot" data-v3d="${g.id}"></div>`;
+}
+
+// ---------------------------------------------------------------- the project's page
+// A page Claude made (like an artifact), shown as it is, sandboxed (see main.py). Its frame lives outside the
+// page's HTML: a redraw would reload it and lose your place, so it waits in its own layer while Ant redraws and
+// goes back after (moveBefore keeps it running). Full window, it stays in that layer, over everything.
+const PAGE_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads allow-pointer-lock';
+let PG = null;      // { gid, url, box, full }
+
+function pageLayer() {
+  let l = $('#pg-layer');
+  if (!l) { l = document.createElement('div'); l.id = 'pg-layer'; document.body.appendChild(l); }
+  return l;
+}
+
+function moveInto(parent, el) {
+  if (el.parentNode === parent) return;
+  if (parent.moveBefore && el.isConnected && parent.isConnected) parent.moveBefore(el, null); else parent.appendChild(el);
+}
+
+function pageFrame(g) {
+  if (PG && PG.url === g.page.url) return PG;
+  dropPage();
+  const box = document.createElement('div');
+  box.className = 'pg-box';
+  box.innerHTML = `<div class="pg-top"><button type="button" class="pg-back" data-act="page-close">${ICON.back}<span>${PHONE.matches ? 'Done' : 'Back to Ant'}</span></button><b>${esc(g.page.title)}</b></div>
+    <iframe src="${g.page.url}" title="${esc(g.page.title)}" sandbox="${PAGE_SANDBOX}" allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope" allowfullscreen referrerpolicy="no-referrer"></iframe>`;
+  pageLayer().appendChild(box);
+  PG = { gid: g.id, url: g.page.url, box, full: false };
+  return PG;
+}
+
+function dropPage() {
+  if (PG) { PG.box.remove(); PG = null; }
+  const l = $('#pg-layer');
+  if (l) l.classList.remove('on');
+  document.body.classList.remove('pg-full');
+}
+
+// before Ant redraws: take the frame out of the page that's about to be replaced
+function parkPage() { if (PG && !PG.full && PG.box.parentNode !== pageLayer()) moveInto(pageLayer(), PG.box); }
+
+// after: put it back in its place; once you've left the goal (or its page changed), let it go
+function mountPage() {
+  const g = PG && goalOf(PG.gid);
+  if (PG && (S.route.view !== 'goal' || S.route.id !== PG.gid || !g || !g.page || g.page.url !== PG.url)) dropPage();
+  if (PG && PG.full) return;
+  const slot = $('[data-pg]');
+  if (slot) moveInto(slot, pageFrame(goalOf(+slot.dataset.pg)).box);
+}
+
+// the prompt that asks Claude for a page in the form Ant keeps: what the project is, and the rules a page here lives by
+function pagePrompt(g) {
+  const ms = chambersOf(g.id);
+  const steps = ms.map((m, i) => {
+    const ts = tasksOfMs(m.id).map(t => t.title).slice(0, 12);
+    return `${i + 1}. ${m.title}${m.status === 'done' ? ' (done)' : ''}${ts.length ? `\n   Tasks: ${ts.join('; ')}` : ''}`;
+  });
+  const entries = journalEntries(g).filter(c => !AUTO_KINDS.includes(c.kind) && (c.body || c.raw || c.message)).slice(0, 40).reverse().map(c =>
+    `- ${fmtDate(c.created_at)}: ${[c.message, (c.body || c.raw || '').replace(/\s+/g, ' ').trim().slice(0, 400)].filter(Boolean).join(': ')}`);
+  return lines([
+    'Make an interactive page about my project, the way you would make an artifact, to keep in Ant, the app I plan and track it in. Ant shows the page as it is, inside the project, on my PC and on my iPhone.',
+    '',
+    `Project: ${g.title}`,
+    g.why ? `Why: ${g.why}` : null,
+    g.brief ? `About it: ${g.brief.replace(/\s+/g, ' ').slice(0, 1500)}` : null,
+    steps.length ? `\nMy steps:\n${steps.join('\n')}` : null,
+    entries.length ? `\nWhat my journal says I actually did (oldest first):\n${entries.join('\n')}` : null,
+    '',
+    'Show what it is and let me explore it: a 3D model of it if that helps (three.js works well), how it works, and how to build it.',
+    '',
+    'The page has to fit how Ant keeps pages:',
+    '- index.html, plus any files it uses beside it (scripts, styles, pictures, sounds, 3D models), linked by relative paths such as "scene.js". One index.html with everything inline is the easiest to bring over; more files are fine.',
+    '- Libraries and fonts from cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com or Google Fonts are fine.',
+    '- It runs walled off from Ant: localStorage, sessionStorage, IndexedDB and cookies are not available (using them throws), and neither are sign-ins, a server or Claude\'s own features. Keep what it remembers in memory.',
+    '- It fills the window, from a phone 390 px wide to a wide desktop window.',
+    '- Links to other sites open in a new tab. All the files together stay under 17 MB.',
+  ]);
+}
+
+const fileB64 = f => new Promise((ok, no) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(',')[1] || '');
+  r.onerror = () => no(new Error(`Couldn't read ${f.name}`));
+  r.readAsDataURL(f);
+});
+
+// what was dropped: files, and folders walked for theirs, each with its path inside what was dropped
+async function droppedFiles(dt) {
+  const out = [];
+  const all = rd => new Promise(ok => { const got = []; const more = () => rd.readEntries(es => (es.length ? (got.push(...es), more()) : ok(got)), () => ok(got)); more(); });
+  const walk = async (en, pre) => {
+    if (en.isFile) await new Promise(ok => en.file(f => { out.push({ path: pre + f.name, file: f }); ok(); }, ok));
+    else if (en.isDirectory) for (const c of await all(en.createReader())) await walk(c, `${pre}${en.name}/`);
+  };
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files].map(f => ({ path: f.name, file: f }));
+  for (const en of entries) await walk(en, '');
+  return out;
+}
+
+function pageModal(g) {
+  const P = { files: [] };
+  const MAX = 17 * 1024 * 1024;
+  const kb = n => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  openModal(`<form class="mform pg-form" data-form="modal" novalidate>
+      <h2>${g.page ? 'Replace the page' : 'Add a page'}</h2>
+      <div class="row"><button type="button" class="btn" data-act="page-claude" data-id="${g.id}">${ICON.copy} Copy prompt for Claude</button><span class="paste-hint"></span></div>
+      <div class="pg-drop" data-drop>
+        ${PHONE.matches ? '' : '<b>Drop the page here</b><span class="muted small">its files, its folder or a .zip</span>'}
+        <div class="row"><label class="btn">${ICON.plus} Choose files<input type="file" multiple hidden data-pick></label>${PHONE.matches ? '' : '<label class="btn">Choose a folder<input type="file" webkitdirectory hidden data-pick></label>'}</div>
+        <p class="pg-picked" hidden></p>
+      </div>
+      <label class="field"><span class="lbl">Or paste its HTML</span><textarea name="html" rows="5" class="mono-ish" spellcheck="false" placeholder="&lt;!DOCTYPE html&gt;"></textarea></label>
+      <p class="form-err" hidden></p>
+      <div class="modal-actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="modal-close">Cancel</button>
+        <button type="submit" class="btn primary">${g.page ? 'Replace' : 'Add page'}</button></div>
+    </form>`, {
+    onMount: root => {
+      const picked = root.querySelector('.pg-picked'), drop = root.querySelector('[data-drop]');
+      const take = list => {
+        P.files = list.filter(f => !/(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(f.path));
+        const total = P.files.reduce((a, f) => a + f.file.size, 0);
+        const index = P.files.some(f => /(^|\/)index\.html?$/i.test(f.path) || /\.(zip|html?)$/i.test(f.path) && P.files.length === 1);
+        picked.hidden = !P.files.length;
+        picked.innerHTML = P.files.length === 1 ? `${ICON.check} ${esc(P.files[0].path)} · ${kb(total)}`
+          : `${index ? ICON.check : ICON.x} ${plural(P.files.length, 'file')} · ${kb(total)}${index ? '' : ' · no index.html'}`;
+        picked.classList.toggle('bad', !index || total > MAX);
+      };
+      root.querySelectorAll('[data-pick]').forEach(i => i.addEventListener('change', () => take([...i.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f })))));
+      drop.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
+      drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+      drop.addEventListener('drop', async e => { e.preventDefault(); drop.classList.remove('over'); take(await droppedFiles(e.dataTransfer)); });
+    },
+    onSubmit: async v => {
+      let body;
+      if (P.files.length) {
+        if (P.files.reduce((a, f) => a + f.file.size, 0) > MAX) throw new Error('That page is more than 17 MB.');
+        body = { files: await Promise.all(P.files.map(async f => ({ path: f.path, b64: await fileB64(f.file) }))) };
+      } else if ((v.html || '').trim()) body = { html: v.html };
+      else throw new Error("Choose the page's files, or paste its HTML.");
+      const r = await api('POST', `/api/goals/${g.id}/page`, body);
+      V3SHOW[g.id] = 'page';
+      if (!(S.route.view === 'goal' && S.route.id === g.id && S.route.tab === '3d')) { go(`#/g/${g.id}/3d`); toast(`${r.page.title} is on the 3D tab`); }
+    },
+  });
+}
+
+function pageFull(g, on) {
+  const p = pageFrame(g);
+  p.full = on;
+  if (on) moveInto(pageLayer(), p.box);
+  pageLayer().classList.toggle('on', on);
+  document.body.classList.toggle('pg-full', on);
+  if (on) p.box.querySelector('iframe').focus();
+  else mountPage();
 }
 
 // the viewer lives outside the page's HTML, so a re-render moves it into the new page instead of starting it again
@@ -1132,7 +1309,8 @@ async function mount3d() {
     mine.model = data.scene;
     host.innerHTML = '';
     const foot = `<button class="link" data-act="scene-claude" data-id="${g.id}">${ICON.copy} Update with Claude</button>
-      <button class="link" data-act="scene-edit" data-id="${g.id}">${ICON.edit} Edit</button>`;
+      <button class="link" data-act="scene-edit" data-id="${g.id}">${ICON.edit} Edit</button>
+      ${g.page ? '' : `<button class="link" data-act="page-add" data-id="${g.id}">${ICON.plus} Add a page</button>`}`;
     mine.view = mod.create(host, data.scene, { accent: g.color, foot, ctx: v3ctx(goalOf(g.id)), onEntry: () => go(`#/g/${g.id}/journal`) });
   } catch (ex) {
     if (V3 === mine) host.innerHTML = `<p class="form-err">${esc(ex.message)}</p>`;
@@ -1612,9 +1790,9 @@ async function buddyDo(what) {
   else if (k === 'doc-task') { const c = S.I.taskEntry.get(+id); if (c) entryModal({ commitId: c.id }); else ACT.entry({}); }
   else if (k === 'goal' || k === 'planned') {
     await api('GET', '/api/state');     // it was made outside this window (by the Claude skill), so fetch it first
-    const g = goalOf(id);
+    const g = goalOf(parseInt(id, 10));
     if (!g) return;
-    go(`#/g/${g.id}`);
+    go(`#/g/${g.id}${/\/3d$/.test(id) ? '/3d' : ''}`);
     if (k === 'planned') setTimeout(() => welcomeGoal(g.id), REDUCED ? 0 : 600);
   }
 }
@@ -2451,6 +2629,17 @@ const ACT = {
   },
   'scene-edit': d => sceneModal(goalOf(d.id), 'edit'),
   'open-3d': d => go(`#/g/${d.id}/3d`),
+  'v3-show': d => { V3SHOW[d.id] = d.show; render(); },
+  'page-add': d => pageModal(goalOf(d.id)),
+  'page-full': d => pageFull(goalOf(d.id), true),
+  'page-close': () => { if (PG) pageFull(goalOf(PG.gid), false); },
+  'page-claude': async d => {
+    await copyText(pagePrompt(goalOf(d.id)));
+    const h = $('#modal-root .paste-hint');
+    if (h) h.innerHTML = '<b>Prompt copied</b>';
+  },
+  'page-remove': d => confirmModal('Remove this page?', 'The page is deleted from Ant. Your steps, journal and 3D model stay as they are.',
+    'Remove it', () => api('DELETE', `/api/goals/${d.id}/page`).then(() => toast('Page removed'))),
   'scene-clear': d => (S.modal && S.modal.v3p && S.modal.v3p.view && (S.modal.v3p.view.dispose(), S.modal.v3p.view = null), confirmModal('Remove this model?', 'The 3D model is deleted. Your steps and journal stay as they are, and Claude can make a new one any time.',
     'Remove it', () => api('POST', `/api/goals/${d.id}/scene`, { text: '' }).then(() => toast('Model removed')))),
   'story-copy': async d => { await copyText(storyPrompt(goalOf(d.id))); toast('Prompt copied'); },
@@ -2807,6 +2996,7 @@ document.addEventListener('keydown', e => {
   if (mod && /^[=+\-0]$/.test(e.key)) { e.preventDefault(); if (!e.repeat) textSize(e.key === '0' ? 0 : e.key === '-' ? -1 : 1); return; }
   if (Tour.on) { Tour.key(e); return; }
   if (ctx.el && ctxKey(e)) return;
+  if (e.key === 'Escape' && PG && PG.full && !S.modal) { pageFull(goalOf(PG.gid), false); return; }
   if (e.key === 'Escape' && S.modal) { closeModal(); return; }
   if (S.modal && S.modal.lb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { ACT.lb({ d: e.key === 'ArrowLeft' ? -1 : 1 }); return; }
   if (e.key === 'Escape' && $('.menu-wrap.open')) {

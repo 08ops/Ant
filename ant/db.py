@@ -1,6 +1,7 @@
 """SQLite storage for Ant. One file, one connection, guarded by a lock."""
 import os
 import re
+import shutil
 import sqlite3
 import threading
 from datetime import datetime
@@ -101,6 +102,7 @@ CREATE INDEX IF NOT EXISTS ix_photo_c   ON photos(commit_id);
 
 
 PHOTO_FILE = re.compile(r"^[0-9a-f]{16,40}\.(?:jpg|png|webp)$")
+PAGE_TOKEN = re.compile(r"^[0-9a-f]{24}$")
 
 
 def now_iso():
@@ -122,6 +124,7 @@ class DB:
         self.lock = threading.RLock()
         if sweep:   # the desktop ant opens the same file alongside the app: only the app tidies photos
             self.sweep_photos()
+            self.sweep_pages()
 
     # columns added after the first release: added in place so existing databases keep their data
     NEW_COLUMNS = (
@@ -135,6 +138,9 @@ class DB:
         ("tasks", "planned_for", "planned_for TEXT"),                      # the day it went on Today; still open after = carried over
         ("goals", "scene", "scene TEXT NOT NULL DEFAULT ''"),              # the 3D model of the project (JSON, see ant/scene.py)
         ("goals", "scene_at", "scene_at TEXT"),                            # when the model was last saved
+        ("goals", "page", "page TEXT NOT NULL DEFAULT ''"),                # the project's page: its folder in pages/ (ant/page.py)
+        ("goals", "page_title", "page_title TEXT NOT NULL DEFAULT ''"),
+        ("goals", "page_at", "page_at TEXT"),
     )
 
     @property
@@ -155,6 +161,21 @@ class DB:
                     os.remove(os.path.join(folder, name))
                 except OSError:
                     pass
+
+    @property
+    def page_dir(self):
+        """Projects' pages, one folder each, next to the database file."""
+        return os.path.join(os.path.dirname(os.path.abspath(self.path)), "pages")
+
+    def sweep_pages(self):
+        """Delete page folders no goal points to any more (replaced, removed, or the goal deleted)."""
+        folder = self.page_dir
+        if not os.path.isdir(folder):
+            return
+        keep = {r[0] for r in self.conn.execute("SELECT page FROM goals WHERE page != ''")}
+        for name in os.listdir(folder):
+            if PAGE_TOKEN.match(name) and name not in keep:
+                shutil.rmtree(os.path.join(folder, name), ignore_errors=True)
 
     def _add_columns(self):
         for table, col, ddl in self.NEW_COLUMNS:

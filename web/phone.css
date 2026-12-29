@@ -586,3 +586,21 @@ input.tgl:disabled { opacity: .45; }
   #app, .pb-card, #toast { transition: none; }
   .modal-back.sheet, .modal-back.sheet .modal, .as, .as-back, .alert .modal { animation: none; }
 }
+
+/* ---------------------------------------------------------------- a project's page: a card here, full screen when opened */
+.gtab-3d .v3-seg { display: flex; margin: 0 0 14px; }
+.gtab-3d .v3-seg button { flex: 1; }
+.pg-card { padding: 30px 20px 22px; border-radius: var(--r-grp); background: var(--grp); text-align: center; }
+.pg-card h2 { margin: 2px 0 6px; font: 700 21px/1.2 var(--ui); text-wrap: balance; }
+.pg-card .btn.big { min-width: 180px; }
+.pg-more .link { color: var(--tint); }
+#pg-layer.on { background: #000; }
+#pg-layer.on .pg-top { height: calc(var(--sat) + 46px); padding: var(--sat) calc(10px + var(--sar)) 0 calc(6px + var(--sal)); border-bottom: .5px solid var(--hair);
+  background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+#pg-layer.on .pg-back { height: 36px; padding: 0 12px 0 4px; border: 0; background: none; color: var(--tint); font: 600 17px var(--ui); }
+#pg-layer.on .pg-top b { flex: 1; text-align: center; margin-right: 60px; font: 600 16px var(--ui); color: var(--text); }
+#pg-layer.on iframe { padding-bottom: var(--sab); background: #fff; }
+.pg-form .row { width: auto; min-height: 0; padding: 0; }
+.pg-form .row:active { background: none; }
+.pg-form .pg-drop { margin: 18px 0; padding: 0; border: 0; background: none; }
+.pg-form .pg-drop .row { margin: 0; }

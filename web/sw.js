@@ -65,6 +65,7 @@ self.addEventListener('fetch', e => {
   if (url.pathname.startsWith('/photos/')) return e.respondWith(photo(req));
   if (url.pathname === '/api/state') return e.respondWith(lastState(req));
   if (url.pathname.startsWith('/api/')) return;                      // everything else is live only
+  if (url.pathname.startsWith('/p/')) return;                        // a project's page: straight from the PC
   if (req.mode === 'navigate') return e.respondWith(networkFirst(req, SHELL, 4000, '/'));
   e.respondWith(networkFirst(req, SHELL, 6000, url.pathname));
 });

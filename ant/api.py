@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import date, datetime
 
-from . import ai, buddy, planner, plantext, push, relay, remote, scene, weather
+from . import ai, buddy, page, planner, plantext, push, relay, remote, scene, weather
 from .db import now_iso
 
 # Categorical line colours (validated for the dark soil surface), assigned in fixed order.
@@ -432,6 +432,8 @@ def build_state(db):
                 "model": model, "models": ai.MODELS}
     for g in st["goals"]:      # models can be large: the 3D tab fetches its own
         g["has_scene"] = bool(g.pop("scene", ""))
+        tok, title, at = g.pop("page", ""), g.pop("page_title", ""), g.pop("page_at", None)
+        g["page"] = {"url": f"/p/{tok}/", "title": title, "at": at} if tok else None
     place = _json_setting(db, "weather_place")
     st["weather"] = {"place": place["label"] if place else ""}
     st["phone"] = {"on": remote.enabled(db), "paired": len(remote.devices(db))}
@@ -1069,9 +1071,9 @@ def post_show(db, body):
     """Ask the Ant window to open something when it next has focus: a goal ("goal:7"), a goal just planned
     for you, which the ant then announces ("planned:7"), or today's list ("today"). Used by the Claude skill."""
     what = _s(body, "what", 40)
-    m = re.fullmatch(r"(goal|planned):(\d+)|today", what)
+    m = re.fullmatch(r"(goal|planned):(\d+)(?:/3d)?|today", what)
     if not m:
-        raise ApiError("what must be today, goal:<id> or planned:<id>")
+        raise ApiError("what must be today, goal:<id>, goal:<id>/3d or planned:<id>")
     if m.group(2):
         _get(db, "goals", int(m.group(2)))
     buddy.hand_to_window(db, what, datetime.now())
@@ -1104,6 +1106,30 @@ def save_ai_settings(db, body):
             raise ApiError("unknown model")
         db.run("INSERT INTO settings (key, value) VALUES ('gemini_model', ?) "
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (model,))
+    return {}
+
+
+@route("POST", r"/api/goals/(\d+)/page")
+def save_page(db, body, gid):
+    """Keep a web page Claude made for the project (index.html and its files, a .zip, or pasted HTML) and
+    show it on the goal's 3D tab. Replaces the page the goal had."""
+    g = _get(db, "goals", gid)
+    try:
+        files = page.collect(body)
+    except page.PageError as e:
+        raise ApiError(str(e))
+    token = page.save(db.page_dir, files)
+    title = _s(body, "title", 80) or page.title_of(files["index.html"]) or g["title"]
+    db.run("UPDATE goals SET page=?, page_title=?, page_at=? WHERE id=?", (token, title, now_iso(), gid))
+    page.remove(db.page_dir, g["page"])
+    return {"page": {"url": f"/p/{token}/", "title": title, "files": len(files), "bytes": page.size_of(files)}}
+
+
+@route("DELETE", r"/api/goals/(\d+)/page")
+def delete_page(db, body, gid):
+    g = _get(db, "goals", gid)
+    db.run("UPDATE goals SET page='', page_title='', page_at=NULL WHERE id=?", (gid,))
+    page.remove(db.page_dir, g["page"])
     return {}
 
 

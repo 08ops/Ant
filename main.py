@@ -21,7 +21,7 @@ import traceback
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
@@ -29,6 +29,19 @@ DATA = os.path.join(ROOT, "data")
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 MAX_BODY = 24 * 1024 * 1024          # journal entries carry photos
 PHOTO_NAME = re.compile(r"^/photos/([0-9a-f]{16,40}\.(?:jpg|png|webp))$")
+# a project's page (ant/page.py): its random folder name is what lets you in, since a page loads its own
+# files without Ant's cookie. It runs in a sandbox, with an origin of its own that is no one's: its scripts
+# run and it can fetch its own files, but it can't read Ant's storage or cookies, and Ant's API answers
+# it nothing it can read (no CORS) and does nothing for it (changes need the X-Ant header).
+PAGE_PATH = re.compile(r"^/p/([0-9a-f]{24})/(.*)$")
+PAGE_HEADERS = (
+    ("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms "
+                                "allow-modals allow-downloads allow-pointer-lock"),
+    ("Access-Control-Allow-Origin", "*"),
+    ("Cross-Origin-Resource-Policy", "cross-origin"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
 # a paired phone may load these before it has a token: the page, its pieces, and the pairing call
 OPEN_TO_PHONES = ("/api/phone/pair", "/api/ping")
 
@@ -114,6 +127,9 @@ class Handler(BaseHTTPRequestHandler):
             m = PHOTO_NAME.match(path)
             if m:
                 return self._file(os.path.join(self.db.photo_dir, m.group(1)), cache=True)
+            m = PAGE_PATH.match(path)
+            if m:
+                return self._page(m.group(1), m.group(2))
             return self._static(path)
         # mutating calls must come from Ant's own page (blocks cross-site form posts)
         if method != "GET" and self.headers.get("X-Ant") != "1":
@@ -170,6 +186,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         return self._file(full)
 
+    def _page(self, token, rel):
+        root = os.path.join(self.db.page_dir, token)
+        rel = unquote(rel)
+        if rel in ("", "/") or rel.endswith("/"):
+            rel += "index.html"
+        full = os.path.normpath(os.path.join(root, rel))
+        if not full.startswith(root + os.sep):
+            return self._send(404, {"error": "not found"})
+        self.extra += PAGE_HEADERS
+        return self._file(full, cache=True)    # a page is never changed in place: saving it makes a new folder
+
     def _file(self, full, cache=False):
         if not os.path.isfile(full):
             return self._send(404, {"error": "not found"})
@@ -178,9 +205,25 @@ class Handler(BaseHTTPRequestHandler):
             ctype += "; charset=utf-8"
         with open(full, "rb") as f:
             data = f.read()
-        self.send_response(200)
+        # a part of the file, as Safari asks for before it plays a sound or a video
+        rng = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        part = None
+        if rng and (rng.group(1) or rng.group(2)) and data:
+            a, b = rng.group(1), rng.group(2)
+            start, end = (int(a), min(int(b or len(data) - 1), len(data) - 1)) if a else (max(0, len(data) - int(b)), len(data) - 1)
+            if start > end or start >= len(data):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            part, data = (start, end, len(data)), data[start:end + 1]
+        self.send_response(206 if part else 200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Accept-Ranges", "bytes")
+        if part:
+            self.send_header("Content-Range", f"bytes {part[0]}-{part[1]}/{part[2]}")
         # photo names are random and never reused, so the window may keep them
         self.send_header("Cache-Control", "private, max-age=31536000, immutable" if cache else "no-store")
         for k, v in getattr(self, "extra", []):
@@ -351,6 +394,13 @@ def main():
     mimetypes.add_type("image/svg+xml", ".svg")
     mimetypes.add_type("image/webp", ".webp")
     mimetypes.add_type("application/manifest+json", ".webmanifest")
+    # what a project's page may bring with it (Windows' own list is patchy)
+    for ctype, ext in (("application/javascript", ".mjs"), ("application/json", ".json"), ("application/wasm", ".wasm"),
+                       ("model/gltf-binary", ".glb"), ("model/gltf+json", ".gltf"), ("audio/wav", ".wav"),
+                       ("audio/mpeg", ".mp3"), ("audio/ogg", ".ogg"), ("video/mp4", ".mp4"), ("font/woff2", ".woff2"),
+                       ("font/woff", ".woff"), ("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/gif", ".gif"),
+                       ("text/plain", ".txt"), ("text/csv", ".csv")):
+        mimetypes.add_type(ctype, ext)
     Handler.db = DB(args.db)
 
     server = None

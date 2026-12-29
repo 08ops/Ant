@@ -1124,3 +1124,27 @@ body.pairing #app { grid-template-columns: 1fr; }
 .push-row { display: flex; flex-direction: column; gap: 8px; }
 .push-row .hint { margin: 0; }
 .push-row .ph-row > span .i { color: var(--accent-text); }
+
+/* ---------------------------------------------------------------- a project's page (ant/page.py) */
+.v3-seg { margin: 0 0 14px; }
+.pg-bar { display: flex; align-items: center; gap: 18px; margin: 0 0 12px; }
+.pg-bar b { font: 600 19px var(--serif); }
+.pg-slot { height: clamp(460px, calc(100vh - 300px), 1100px); border: 1px solid var(--line-2); border-radius: 16px; overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow); }
+.pg-box { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.pg-box iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; color-scheme: normal; }
+.pg-top { display: none; }
+#pg-layer { display: none; }
+#pg-layer.on { display: block; position: fixed; inset: 0; z-index: 48; background: var(--bg); }
+#pg-layer.on .pg-top { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.pg-top b { font: 600 15px var(--font); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-back { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 8px; border: 1px solid var(--line-2); border-radius: 9px;
+  background: var(--surface-2); color: var(--text); font: 600 14px var(--font); cursor: pointer; }
+.pg-back:hover { background: var(--bg); }
+body.pg-full { overflow: hidden; }
+.pg-drop { display: grid; justify-items: start; gap: 4px; margin: 14px 0; padding: 18px 20px; border: 2px dashed var(--line-2); border-radius: 14px; background: var(--surface-2); }
+.pg-drop.over { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, var(--surface-2)); }
+.pg-drop .row { margin-top: 8px; }
+.pg-picked { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 14.5px; color: var(--done-text); }
+.pg-picked.bad { color: var(--err-text); }
+.pg-card, .pg-more { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pg-more { flex-direction: row; gap: 20px; }
