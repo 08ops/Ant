@@ -1177,7 +1177,8 @@ const SCENE_EXAMPLE = `{
   ]
 }`;
 
-// how to write a 3D model, for the 3D tab's prompt and for a plan that comes with one
+// how to write a 3D model, for the 3D tab's prompt and for a plan that comes with one. The planning skills
+// say the same (skills/ant-plan/references/model.md, skills/ant-goal-planner/SKILL.md): change them together.
 const sceneRules = ant => [
   'How to build the model:',
   '- Model the finished project as it really looks, with real sizes in millimetres and real names (ESP32 DevKit, 220 Ω resistor, 18 mm plywood). Leave out screws and tiny details unless they matter.',

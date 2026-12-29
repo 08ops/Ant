@@ -5,6 +5,10 @@
     python ant.py add plan.json                make the goal with its steps and tasks, then show it in Ant
     python ant.py steps <goal_id> plan.json    add steps to a goal you already have (--replace: swap the
                                                steps you haven't started for these)
+    python ant.py goal <goal_id>               a goal's steps, numbered, with their tasks, and whether it has
+                                               a 3D model
+    python ant.py model <goal_id> model.json   give a goal a 3D model (or replace its model); "ant": n in its
+                                               build steps is the goal's step n, as `goal` numbers them
     python ant.py open <goal_id>               show a goal in the Ant window
 
 plan.json (or "-" to read it from stdin):
@@ -12,7 +16,8 @@ plan.json (or "-" to read it from stdin):
               "target_date": "2027-04-30", "icon": "🎸", "trackers": [{"name": "songs", "target": 10}]},
      "steps": [{"title": "...", "detail": "...", "tasks": [{"title": "Tune the guitar by ear", "minutes": 20}],
                 "resources": [{"kind": "video", "title": "...", "author": "...", "url": "https://..."}]}]}
-"steps" only needs "steps".
+"steps" only needs "steps". Either can carry "model": a 3D model of what's being built, in the format in
+references/model.md, whose build steps say which step of this plan they belong to with "ant": 1, 2, ...
 
 Ant listens on http://localhost:4268 (ANT_PORT to change). If it isn't running, this starts it from the Ant
 shortcut on your Desktop (or ANT_HOME/main.py). --no-window (or ANT_NO_WINDOW=1) never starts or focuses a
@@ -252,6 +257,50 @@ def clean_goal(g):
     return out
 
 
+def check_model(m):
+    """A 3D model from the plan: Ant reads it forgivingly, so only make sure it's there and has parts."""
+    if m is None:
+        return None
+    if not isinstance(m, dict) or not isinstance(m.get("parts"), list) or not m["parts"]:
+        raise Fail('"model" must be an object with a list of "parts" (see references/model.md)')
+    return m
+
+
+def relink(model, plan_ids, goal_ids):
+    """The model's "ant": n means this plan's step n; Ant reads it as the goal's step n. Renumber for a goal
+    that had steps before these."""
+    model = json.loads(json.dumps(model))
+    for st in model.get("steps") or []:
+        if not isinstance(st, dict):
+            continue
+        try:
+            n = int(st.get("ant"))
+        except (TypeError, ValueError):
+            st.pop("ant", None)
+            continue
+        if 1 <= n <= len(plan_ids) and plan_ids[n - 1] in goal_ids:
+            st["ant"] = goal_ids.index(plan_ids[n - 1]) + 1
+        else:
+            st.pop("ant", None)
+    return model
+
+
+def send_model(gid, model):
+    out = call("POST", f"/api/goals/{gid}/scene", {"text": json.dumps(model, ensure_ascii=False)}, timeout=30)
+    sc = out.get("scene") or {}
+    steps = sc.get("steps") or []
+    linked = sum(1 for x in steps if x.get("ms"))
+    lines = [f"3D model: {plural(len(sc.get('parts') or []), 'part')}, {plural(len(steps), 'build step')}, "
+             f"{linked} linked to the goal's steps; it's on the goal's 3D tab"]
+    lines += [f"  model note: {w}" for w in out.get("warnings") or []]
+    return "\n".join(lines)
+
+
+def goal_steps(st, gid):
+    return [m["id"] for m in sorted((m for m in st["milestones"] if m["goal_id"] == gid),
+                                    key=lambda m: (m.get("position") or 0, m["id"]))]
+
+
 # ------------------------------------------------------------------ telling Claude what happened
 
 def plural(n, word):
@@ -332,6 +381,7 @@ def add(path, force=False):
     notes = []
     goal = clean_goal(plan.get("goal"))
     steps = clean_steps(plan.get("steps"), notes)
+    model = check_model(plan.get("model"))
     started = ensure_running()
     st = call("GET", "/api/state")["state"]
     same = [g for g in st["goals"] if g["title"].strip().lower() == goal["title"].lower() and g["status"] in ("active", "paused")]
@@ -345,6 +395,11 @@ def add(path, force=False):
         call("DELETE", f"/api/goals/{gid}")     # no half-made goals
         raise
     print(report(out["state"], gid))
+    if model:
+        try:
+            print(send_model(gid, model))    # a new goal: its steps are this plan's, in order
+        except Fail as e:
+            print(f"The goal and its steps are in, but not the 3D model ({e}). Fix it and run `model {gid} <file>`.")
     for n in notes:
         print("Note:", n)
     print("Window:", show(f"planned:{gid}", started))
@@ -354,13 +409,45 @@ def add_steps(gid, path, replace=False):
     plan = read_plan(path)
     notes = []
     steps = clean_steps(plan.get("steps"), notes)
+    model = check_model(plan.get("model"))
     started = ensure_running()
     out = call("POST", f"/api/goals/{int(gid)}/roadmap",
                {"milestones": steps, "source": "claude", "mode": "replace" if replace else "append"})
     print(report(out["state"], int(gid)))
+    if model:
+        try:
+            print(send_model(int(gid), relink(model, out.get("milestone_ids") or [], goal_steps(out["state"], int(gid)))))
+        except Fail as e:
+            print(f"The steps are in, but not the 3D model ({e}). Fix it and run `model {int(gid)} <file>`.")
     for n in notes:
         print("Note:", n)
     print("Window:", show(f"goal:{int(gid)}", started))
+
+
+def show_goal(gid):
+    if not running():
+        raise Fail(f"Ant is not running at {BASE}")
+    st = call("GET", "/api/state")["state"]
+    g = next((x for x in st["goals"] if x["id"] == gid), None)
+    if not g:
+        raise Fail(f"there's no goal #{gid}")
+    print(f"Goal #{gid}: {g['icon'] + ' ' if g['icon'] else ''}{g['title']} [{g['kind']}, {g['status']}]"
+          + (f", why: {g['why']}" if g.get("why") else ""))
+    print(f"  {g['hours_per_week']:g} h/week" + (f", target {g['target_date']}" if g.get("target_date") else "")
+          + f"; 3D model: {'yes' if g.get('has_scene') else 'none'}")
+    for i, mid in enumerate(goal_steps(st, gid), 1):
+        m = next(x for x in st["milestones"] if x["id"] == mid)
+        print(f"  {i}. {m['title']}{' (done)' if m['status'] == 'done' else ''}")
+        for t in (x for x in st["tasks"] if x.get("milestone_id") == mid):
+            print(f"     {'x' if t['status'] == 'done' else '-'} {t['title']} ({fmt_min(t.get('est_min') or 0)})")
+
+
+def set_model(gid, path):
+    raw = read_plan(path)
+    model = check_model(raw.get("model", raw) if "parts" not in raw else raw)
+    started = ensure_running()
+    print(send_model(gid, model))
+    print("Window:", show(f"goal:{gid}", started))
 
 
 def main(argv):
@@ -380,6 +467,10 @@ def main(argv):
         add(args[1], force="--force" in flags)
     elif cmd == "steps" and len(args) == 3 and args[1].isdigit():
         add_steps(args[1], args[2], replace="--replace" in flags)
+    elif cmd == "goal" and len(args) == 2 and args[1].isdigit():
+        show_goal(int(args[1]))
+    elif cmd == "model" and len(args) == 3 and args[1].isdigit():
+        set_model(int(args[1]), args[2])
     elif cmd == "open" and len(args) == 2 and args[1].isdigit():
         started = ensure_running()
         print("Window:", show(f"goal:{args[1]}", started))

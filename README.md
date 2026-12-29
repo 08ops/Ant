@@ -19,7 +19,10 @@ A personal tracker for what you're learning and building, made for documenting t
    step adds its parts, linked to your path and the journal entries for it), pull it apart, or
    press play to see power, signals and water flow along the wires and pipes. The model is plain
    JSON, editable in the app; **Update with Claude** sends the current model along with your
-   latest journal. Other goals can have one too, from the goal's menu.
+   latest journal. Other goals can have one too, from the goal's menu. A model can also come with
+   the plan: when you plan something physical with **Copy prompt for Claude**, Claude adds a model
+   of the finished build to its answer, and pasting the answer brings in the steps and the model
+   together, each build step linked to its step. The planning skills below do the same.
 
 **Colony** is the home page: your goals drawn as an anthill. Each goal is a tunnel and each step a
 room: finished rooms hold stores, the room you're on glows, and the faint outlines are still to dig.
@@ -114,13 +117,20 @@ the free quota runs out.
 `skills/ant-plan` is a skill for Claude Code. Tell Claude what you want in a few words, like "I want to
 learn guitar" or `/ant-plan 10k by April`. It asks up to four quick questions: where you're starting,
 hours a week, any deadline, and what "done" looks like. Then it writes the steps and bite-sized tasks,
-sized to your time, and sends them to Ant. Ant opens on the new goal, the ant announces it with the
+sized to your time, and sends them to Ant. When you're building something physical (electronics, a
+robot, furniture, a birdhouse), it also makes a 3D model of the finished build for the goal's 3D tab,
+with its build steps linked to the plan. Ant opens on the new goal, the ant announces it with the
 first task, and the daily list and reminders take it from there. It can also add steps to a goal you
-already have, or re-plan the steps you haven't started.
+already have, re-plan the steps you haven't started, or give a goal a 3D model.
 
 To use it in any folder, copy `skills/ant-plan` into `~/.claude/skills/`. It talks to Ant at
 `http://localhost:4268` (set `ANT_PORT` to change that), and if Ant isn't running it starts it from the
 Desktop shortcut (or from `ANT_HOME`, the folder with `main.py`).
+
+`skills/ant-goal-planner` is the same planner for Claude on the web or the phone app, where Claude can't
+reach Ant: upload the folder as a skill in claude.ai (Settings, Capabilities, Skills). Claude answers
+with the plan, and the 3D model when it fits, in one block to copy. In Ant, make the goal, choose
+**Paste a plan** on its page, and paste it.
 
 ## Ant on your phone
 
@@ -174,7 +184,8 @@ with Ant on the PC, and when Ant starts again it asks the relay what it sent, so
 ## Layout
 
 - `main.py`: server and desktop window
-- `skills/ant-plan/`: the Claude Code skill that plans a goal into Ant (`scripts/ant.py` talks to Ant)
+- `skills/ant-plan/`: the Claude Code skill that plans a goal into Ant (`scripts/ant.py` talks to Ant;
+  `references/model.md` is how to write a 3D model); `skills/ant-goal-planner/`: the same for claude.ai
 - `ant/`: storage (`db.py`), API (`api.py`), scheduler, XP and built-in plans (`planner.py`),
   reading pasted plans (`plantext.py`), reading 3D models (`scene.py`), Gemini (`ai.py`), sample data (`sample.py`)
 - `ant/buddy.py`: what the reminder ant says and when; `ant/desk.py`: the desktop ant;

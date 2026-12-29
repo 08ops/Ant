@@ -1,6 +1,6 @@
 ---
 name: ant-plan
-description: Turn a few words about something the user wants to learn, practise, build, train for or start doing ("I want to learn guitar", "get me ready for a 10k", "learn Japanese by summer") into a full plan inside Ant, their goal-tracking app on this computer. It asks the few questions that matter, writes a path of steps with bite-sized tasks, and sends it to Ant, which schedules the days and reminds them. Use it whenever the user states a personal goal they want planned, scheduled, tracked or "put in Ant", even when they say only a few words or don't name Ant, and when they want to add steps to or re-plan a goal already in Ant. Don't use it to teach the subject right now, or to plan code work inside a repository.
+description: Turn a few words about something the user wants to learn, practise, build, train for or start doing ("I want to learn guitar", "get me ready for a 10k", "learn Japanese by summer") into a full plan inside Ant, their goal-tracking app on this computer. It asks the few questions that matter, writes a path of steps with bite-sized tasks (and, when they're building something physical, a 3D model of it), and sends it to Ant, which schedules the days and reminds them. Use it whenever the user states a personal goal they want planned, scheduled, tracked or "put in Ant", even when they say only a few words or don't name Ant, including projects to build ("make a plant-watering robot"), and when they want to add steps to, re-plan or add a 3D model to a goal already in Ant. Don't use it to teach the subject right now, or to plan code work inside a repository.
 ---
 
 # Plan a goal into Ant
@@ -26,7 +26,8 @@ This shows whether Ant is running, the goals it already has, how many hours a we
 reminder times. Use it to avoid duplicating a goal, and to size the new one honestly: 6 h a week on top of
 12 h already planned is a lot. If Ant isn't running, carry on: `add` starts it.
 
-If the user asks to add to or re-plan a goal that exists, plan just the new steps and use `steps` (below).
+If the user asks to add to or re-plan a goal that exists, see its steps with `ant.py goal <goal_id>`, plan
+just the new steps and use `steps` (below).
 
 ## 2. Ask what you need, once
 
@@ -100,6 +101,12 @@ project:
 - **Make it doable and worth recording.** Most steps should include something hands-on: play it, build
   it, run it, cook it. Most should also produce something worth a photo, a recording or a note for the
   journal.
+- **A 3D model, when they're building something physical.** For an electronics project, a robot, a
+  machine, furniture or a structure, add `"model"` to the plan: a 3D model of the finished build, which
+  Ant shows on the goal's 3D tab. Each part is clickable, there's a walk-through of how it works, and
+  the build steps are linked to your plan's steps. Read `references/model.md` (in this skill's folder)
+  for when it fits and the exact format. Decide this yourself; don't add a question about it. Leave it
+  out for skills, courses, habits and software.
 - **Resources**: only real, well-known ones whose title and author you're sure of. `kind` is `book`,
   `course`, `video`, `article`, `tool` or `other`. Add a `url` only for stable official pages you know.
   Leave resources out rather than guess.
@@ -118,7 +125,13 @@ the reminder times.
 - If it says a goal with that name exists, ask whether to add these steps to it, then use `steps`.
 - For an existing goal: `ant.py steps <goal_id> plan.json` adds the steps after the current ones;
   `--replace` swaps out the steps they haven't started. A plan for `steps` only needs `"steps"`.
+- A goal without a model can get one later: `ant.py model <goal_id> model.json` (a model file on its own,
+  where `"ant": n` is the goal's step n as `ant.py goal <goal_id>` numbers them). It replaces any model
+  the goal had.
 - `ant.py open <goal_id>` shows a goal in the window.
+
+If the report has a "model note", a part didn't come out as meant: fix the model and send it again with
+`model`. If it says the 3D model wasn't saved, the goal is in; fix the model and use `model`.
 
 If the report says the deadline is behind, fix it before you finish: trim the plan with `steps <id> ...
 --replace`, or tell them how many hours a week it really needs and let them choose.
@@ -126,5 +139,6 @@ If the report says the deadline is behind, fix it before you finish: trim the pl
 ## 5. Tell them, briefly
 
 In a few lines: the goal, its steps (one short line each), the expected finish date, what's first and
-when, and the reminder times. Mention they can change the hours, the deadline or the reminders in Ant
-(edit the goal, or Settings → Reminders), or ask you to make it lighter, harder or more hands-on.
+when, and the reminder times. If you sent a model, say in one line that the goal's 3D tab shows it.
+Mention they can change the hours, the deadline or the reminders in Ant (edit the goal, or Settings →
+Reminders), or ask you to make it lighter, harder or more hands-on.
