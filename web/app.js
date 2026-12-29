@@ -252,7 +252,7 @@ function openGoals() {
 function parseRoute(h = location.hash) {
   const [a, b, c] = h.replace(/^#\/?/, '').split('/');
   if (a === 'today' || (!a && PHONE.matches)) return { view: 'today' };
-  if (a === 'goals' || a === 'journal') return { view: PHONE.matches ? a : 'hill' };
+  if (a === 'goals' || a === 'journal' || a === 'settings') return { view: PHONE.matches ? a : 'hill' };
   if (a === 'g' && /^\d+$/.test(b || '')) return { view: 'goal', id: +b, tab: TABS.includes(c) ? c : OLD_TABS[c] || 'path' };
   return { view: 'hill' };
 }
@@ -400,7 +400,7 @@ function renderOffline() {
 PHONE.addEventListener('change', () => {
   Phone.reset();
   closeCtx();
-  if (!PHONE.matches && /^#\/(goals|journal)/.test(location.hash)) location.hash = '#/hill';
+  if (!PHONE.matches && /^#\/(goals|journal|settings)/.test(location.hash)) location.hash = '#/hill';
   else { S.route = parseRoute(); render(); }
 });
 

@@ -44,7 +44,9 @@ body { font-family: var(--ui); -webkit-text-size-adjust: 100%; -webkit-tap-highl
 body.sheet-open #app { transform: translateY(calc(var(--sat) * .6 + 4px)) scale(.92); border-radius: 24px; filter: brightness(.82); }
 #side, #buddy, #tip, kbd, .kbd-hint { display: none !important; }
 #main { position: absolute; inset: 0; padding: 0; overflow: hidden; }
-#main > .boot { padding: calc(var(--sat) + 80px) 24px; text-align: center; }
+#main > .boot { position: absolute; inset: 0; padding: 0; display: grid; place-items: center; color: transparent; font-size: 0; }      /* the launch screen: the app icon */
+#main > .boot::before { content: ""; width: 92px; height: 92px; border-radius: 21px; background: url(icons/apple-touch-icon.png) center / cover;
+  box-shadow: 0 12px 30px -12px rgba(60, 38, 10, .45); animation: p-fade .5s both; }
 #main > .empty-card { margin: calc(var(--sat) + 70px) 16px 0; }
 body.pairing #tabbar { display: none; }
 body.pairing #main { overflow-y: auto; }
@@ -67,8 +69,9 @@ input, select, textarea { font-size: max(16px, 1em); }
 /* ---------------------------------------------------------------- pages */
 .ip { position: absolute; inset: 0; overflow: hidden; background: var(--bg); box-shadow: -14px 0 34px -16px rgba(30, 18, 6, .4); }
 .ip.under, .ip:not(.cur) { pointer-events: none; }
-.ip-scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: none; -webkit-overflow-scrolling: touch; touch-action: pan-y; scrollbar-width: none; }
+.ip-scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; scrollbar-width: none; }
 .ip-scroll::-webkit-scrollbar { display: none; }
+.ip-scroll.top { overscroll-behavior-y: none; }      /* at the top, a pull down is the refresh, not a bounce */
 .ip-body { zoom: var(--zoom); min-height: 100%;
   padding: calc((var(--sat) + var(--bar-h)) / var(--zoom)) calc((16px + var(--sar)) / var(--zoom)) calc((var(--tb-h) + var(--tb-b) + 34px) / var(--zoom)) calc((16px + var(--sal)) / var(--zoom)); }
 .ip-ptr { position: absolute; left: 50%; top: calc(var(--sat) + var(--bar-h) + 12px); margin-left: -14px; width: 28px; height: 28px; display: grid; place-items: center;
@@ -150,6 +153,38 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .row .chev { width: 15px; height: 15px; flex: none; color: var(--text-3); opacity: .75; transition: transform .2s; }
 .row.danger { color: var(--crit); }
 .row.danger .row-ic { background: color-mix(in srgb, var(--crit) 14%, transparent); color: var(--crit); }
+/* Settings: small grey section names, pickers, switches, a text field and colour swatches, all as rows */
+.set .sec { margin-top: 30px; }
+.set .sec:first-child { margin-top: 10px; }
+.set .sec-h { margin: 0 16px 7px; font: 400 13px/1.3 var(--ui); text-transform: uppercase; letter-spacing: .02em; color: var(--text-3); }
+.sec-f { margin: 7px 16px 0; font: 13px/1.4 var(--ui); color: var(--text-3); }
+.pick { position: relative; }
+.pick .updown { width: 15px; height: 15px; flex: none; margin-left: -6px; color: var(--text-3); }
+.pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.tgl-row { cursor: pointer; }
+.tgl-row:active { background: none; }
+.tgl-row.off .row-l { color: var(--text-3); }
+input.tgl { -webkit-appearance: none; appearance: none; position: relative; width: 51px; height: 31px; flex: none; margin: 0; padding: 0; border: 0; border-radius: 16px; outline: none; box-shadow: none;
+  background: color-mix(in srgb, var(--text) 16%, transparent); transition: background .2s; cursor: pointer; }
+input.tgl::after { content: ""; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .2); transition: transform .25s var(--ease); }
+input.tgl:checked { background: var(--good); }
+input.tgl:checked::after { transform: translateX(20px); }
+input.tgl:active::after { width: 33px; }
+input.tgl:checked:active::after { transform: translateX(14px); }
+input.tgl:disabled { opacity: .45; }
+.set button.row { color: var(--tint); }
+.field-row { cursor: text; }
+.field-row:active { background: none; }
+.field-row input { flex: 1.4; min-width: 0; border: 0; background: none; padding: 0; color: var(--text-2); font: 400 17px var(--ui); text-align: right; outline: none; }
+.field-row input::placeholder { color: var(--text-3); opacity: .6; }
+.acc-row { cursor: default; }
+.acc-row:active { background: none; }
+.acc { display: flex; gap: 10px; }
+.acc-b { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--c); cursor: pointer; transition: transform .15s var(--ease);
+  box-shadow: 0 0 0 0 var(--grp), 0 0 0 0 var(--c); }
+.acc-b.on { box-shadow: 0 0 0 2.5px var(--grp), 0 0 0 4.5px var(--c); }
+.acc-b:active { transform: scale(.88); }
 .pill { height: 30px; padding: 0 13px; border: 0; border-radius: 15px; flex: none; background: color-mix(in srgb, var(--amber) 22%, transparent); color: var(--tint); font: 600 14px var(--ui); cursor: pointer; }
 .pill.fill { background: var(--amber); color: var(--amber-ink); }
 .pill:active, .pb:active { transform: scale(.96); }
@@ -423,13 +458,37 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .modal .ef-goal-sel { -webkit-appearance: none; appearance: none; padding-right: 36px;
   background: var(--grp) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5' fill='none' stroke='%23998870' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center / 16px; }
 .modal .ef-kicker { border-radius: 14px; }
-.modal .mform > .field, .modal .ef-write > .field, .modal .ef-paste { margin-top: 14px; border-radius: var(--r-grp); background: var(--grp); }
+.modal .mform > .field, .modal .ef-write > .field, .modal .ef-paste, .modal .plan-pane > .field { margin-top: 14px; border-radius: var(--r-grp); background: var(--grp); }
 .modal .ef-paste { padding: 12px 16px; }
 .modal .ef-paste textarea { border: 0; background: none; padding: 4px 0; box-shadow: none; }
-.modal .ef-photos { margin-top: 14px; padding: 12px; border: 1.5px dashed var(--line-2); border-radius: var(--r-grp); }
-.modal .ef-add { width: 92px; height: 92px; border-radius: 16px; }
-.modal .ef-ai { flex-direction: column; gap: 10px; margin-top: 18px; padding-top: 0; border: 0; }
-.sheet .ef-ai .btn, .sheet .mform .btn:not(.sh-btn) { justify-content: center; height: 48px; border-radius: 24px; border-color: transparent; box-shadow: none; background: var(--grp); }
+/* photos: a strip you scroll sideways, the camera tile first in line (no drop zone: that is a desktop thing) */
+.modal .ef-photos { flex-wrap: nowrap; overflow-x: auto; margin: 14px -16px 0; padding: 2px 16px; border: 0; border-radius: 0; scrollbar-width: none; }
+.modal .ef-photos::-webkit-scrollbar { display: none; }
+.modal .ef-add { order: -1; width: 88px; height: 88px; border-radius: 18px; background: var(--grp); color: var(--tint); font: 600 13px var(--ui); }
+.modal .ef-add .i { width: 26px; height: 26px; }
+.modal .th { width: 88px; height: 88px; padding: 0; border-radius: 18px; box-shadow: none; }
+.modal .th-x { top: 6px; right: 6px; width: 22px; height: 22px; background: rgba(20, 14, 8, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.sheet .mform .btn:not(.sh-btn) { justify-content: center; height: 48px; border-radius: 24px; border-color: transparent; box-shadow: none; background: var(--grp); }
+/* the planning sheet's modes: the iPhone's segmented control */
+.modal .seg { display: flex; width: 100%; gap: 2px; margin: 6px 0 4px; padding: 3px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.modal .seg button { flex: 1; height: 34px; padding: 0 8px; border-radius: 999px; color: var(--text); font: 500 14.5px var(--ui); white-space: nowrap; }
+.modal .seg button.on { background: var(--surface); font-weight: 650; box-shadow: 0 2px 8px rgba(40, 25, 10, .14), 0 0 0 .5px rgba(40, 25, 10, .05); }
+:root[data-theme=dark] .modal .seg button.on { background: var(--surface-3); }
+.modal .plan-pane > .row { flex-wrap: wrap; gap: 10px; margin-top: 14px; padding: 0; min-height: 0; }
+.modal .plan-pane > .row:active { background: none; }
+/* "Prompt copied", then the Claude app one tap away */
+.modal .paste-hint, .modal .ef-paste > p { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.modal a.open-claude, .open-claude { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 15px; background: var(--amber); color: var(--amber-ink);
+  font: 600 14px var(--ui); text-decoration: none; cursor: pointer; }
+.open-claude:active { transform: scale(.95); }
+/* the ways to write it up: rows in a group, like a list of options in an iPhone app */
+.modal .ef-ai { flex-direction: column; gap: 0; margin-top: 18px; padding-top: 0; border: 0; border-radius: var(--r-grp); background: var(--grp); overflow: hidden; }
+.sheet .mform .ef-ai .btn { position: relative; justify-content: flex-start; gap: 12px; width: 100%; height: auto; min-height: 52px; padding: 10px 16px; border: 0; border-radius: 0;
+  box-shadow: none; background: none; color: var(--tint); font: 400 17px var(--ui); }
+.sheet .mform .ef-ai .btn[hidden] { display: none; }
+.sheet .mform .ef-ai .btn:active { background: var(--press); }
+.sheet .mform .ef-ai .btn .i { width: 20px; height: 20px; color: var(--tint); }
+.sheet .mform .ef-ai .btn:not(:first-child)::after { content: ""; position: absolute; top: 0; left: 48px; right: 0; height: .5px; background: var(--hair); }
 .sheet .mform .btn.primary { background: var(--amber); }
 .modal .ef-write { gap: 0; margin-top: 0; }
 

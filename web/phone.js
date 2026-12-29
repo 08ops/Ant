@@ -21,11 +21,11 @@ const Phone = (() => {
   };
 
   const last = a => a[a.length - 1];
-  const hashOf = r => (r.view === 'goal' ? `#/g/${r.id}${r.tab && r.tab !== 'path' ? '/' + r.tab : ''}` : ROOT[r.view] || ROOT.today);
+  const hashOf = r => (r.view === 'goal' ? `#/g/${r.id}${r.tab && r.tab !== 'path' ? '/' + r.tab : ''}` : r.view === 'settings' ? '#/settings' : ROOT[r.view] || ROOT.today);
   const canon = h => hashOf(parseRoute(h));
   const keyOf = h => { const r = parseRoute(h); return r.view === 'goal' ? 'g' + r.id : r.view; };
-  const tabOf = view => (ROOT[view] ? view : 'goals');
-  const titleOf = h => { const r = parseRoute(h); if (r.view !== 'goal') return NAME[r.view]; const g = goalOf(r.id); return g ? g.title : ''; };
+  const tabOf = view => (ROOT[view] ? view : view === 'settings' ? 'today' : 'goals');
+  const titleOf = h => { const r = parseRoute(h); if (r.view === 'settings') return 'Settings'; if (r.view !== 'goal') return NAME[r.view]; const g = goalOf(r.id); return g ? g.title : ''; };
   const attrs = d => Object.entries(d || {}).map(([k, v]) => ` data-${k}="${esc(String(v))}"`).join('');
   const valid = h => { const r = parseRoute(h); return r.view !== 'goal' || !!goalOf(r.id); };
 
@@ -62,7 +62,7 @@ const Phone = (() => {
 
   const gbtn = (act, icon, label, data) => `<button type="button" class="gb" data-act="${act}"${attrs(data)} aria-label="${esc(label)}">${icon}</button>`;
   const row = (act, icon, label, data, o = {}) => `<button type="button" class="row${o.danger ? ' danger' : ''}" data-act="${act}"${attrs(data)}>${icon ? `<span class="row-ic">${icon}</span>` : ''}<span class="row-l">${esc(label)}</span>${o.value ? `<span class="row-v">${o.value}</span>` : ''}</button>`;
-  const group = (title, inner, o = {}) => (inner ? `<section class="sec">${title ? `<h2 class="sec-h">${title}${o.n ? `<span class="sec-n">${o.n}</span>` : ''}</h2>` : ''}<div class="grp${o.cls ? ' ' + o.cls : ''}">${inner}</div></section>` : '');
+  const group = (title, inner, o = {}) => (inner ? `<section class="sec">${title ? `<h2 class="sec-h">${title}${o.n ? `<span class="sec-n">${o.n}</span>` : ''}</h2>` : ''}<div class="grp${o.cls ? ' ' + o.cls : ''}">${inner}</div>${o.foot ? `<p class="sec-f">${o.foot}</p>` : ''}</section>` : '');
   const gicon = g => `<span class="gi${g.icon ? ' emo' : ''}" style="--c:${g.color}">${g.icon ? esc(g.icon) : esc((g.title.trim()[0] || '?').toUpperCase())}</span>`;
   const empty = (icon, title, buttons) => `<div class="ip-empty">${icon}<h2>${esc(title)}</h2>${buttons ? `<div class="ip-empty-a">${buttons}</div>` : ''}</div>`;
 
@@ -316,7 +316,74 @@ const Phone = (() => {
     };
   }
 
-  const VIEW = { today, hill: colony, goals, journal, goal: goalPage };
+  // ---------------------------------------------------------------- Settings
+
+  // like the iPhone's own Settings: a choice opens the iPhone's picker, on and off is a switch, and every change
+  // applies at once. What only the PC uses (the desktop ant, the Gemini key, phone setup) stays on the PC.
+  const CHOICES = {
+    theme: [['light', 'Paper'], ['dark', 'Night']],
+    size: [['90', 'Small'], ['100', 'Normal'], ['110', 'Large'], ['125', 'Larger']],
+    daily_xp: [['10', 'Light · 10 XP'], ['20', 'Easy · 20 XP'], ['30', 'Steady · 30 XP'], ['50', 'Serious · 50 XP'], ['80', 'Intense · 80 XP']],
+  };
+  const SWITCH = { buddy: ['on', 'off'], r_journal: ['on', 'off'] };
+  const UPDOWN = '<svg viewBox="0 0 24 24" class="pi updown" aria-hidden="true"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function pick(label, key, value, options) {
+    const cur = options.find(([v]) => v === value) || options[0];
+    return `<label class="row pick"><span class="row-l">${esc(label)}</span><span class="row-v">${esc(cur[1])}</span>${UPDOWN}
+      <select data-set="${key}" aria-label="${esc(label)}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === cur[0] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  }
+  const toggle = (label, key, on, off) => `<label class="row tgl-row${off ? ' off' : ''}"><span class="row-l">${esc(label)}</span>
+      <input type="checkbox" class="tgl" role="switch" data-set="${key}"${on ? ' checked' : ''}${off ? ' disabled' : ''}></label>`;
+
+  function settings() {
+    const look = S.st.look, place = (S.st.weather || {}).place || '';
+    if (P.push === undefined && !LOCAL) {           // whether this phone gets notifications: the browser knows
+      P.push = null;
+      pushState().then(s => { P.push = s; }, () => { P.push = 'none'; }).then(() => { if (S.route.view === 'settings') window.render(); });
+    }
+    const ps = P.push;
+    const accent = `<div class="row acc-row"><span class="row-l">Accent</span><span class="acc">${Object.entries(ACCENTS).map(([k, c]) =>
+      `<button type="button" class="acc-b${look.accent === k ? ' on' : ''}" data-act="p-accent" data-v="${k}" style="--c:${c}" aria-label="${k}" aria-pressed="${look.accent === k}"></button>`).join('')}</span></div>`;
+    const notes = LOCAL ? '' : toggle('Notifications', 'push', ps === 'on', ps !== 'on' && ps !== 'off') + (ps === 'on' ? row('push-test', '', 'Send a test') : '');
+    const blocked = { home: 'Open Ant from your Home Screen to get notifications.', denied: 'Notifications are off for Ant in the iPhone’s Settings, under Notifications.' }[ps];
+    const times = [['r_morning', 'Morning plan', 7, 11], ['r_afternoon', 'Afternoon nudge', 13, 17], ['r_evening', 'Evening streak', 18, 22]];
+    const body = group('Appearance', pick('Theme', 'theme', look.theme, CHOICES.theme) + pick('Text size', 'size', look.size, CHOICES.size) + accent)
+      + group('Progress', pick('Daily goal', 'daily_xp', look.daily_xp, CHOICES.daily_xp))
+      + group('Reminders', toggle('Ant in the app', 'buddy', look.buddy === 'on') + notes
+        + times.map(([k, l, a, b]) => pick(l, k, look[k], hours(a, b))).join('')
+        + toggle('Journal prompt', 'r_journal', look.r_journal === 'on'), { foot: blocked })
+      + group('Weather', `<label class="row field-row"><span class="row-l">Town</span><input data-set="town" value="${esc(place)}" placeholder="Lisbon"
+          maxlength="80" autocomplete="off" enterkeyhint="done" spellcheck="false"></label>`, { foot: 'Only the town goes out, to open-meteo.com' })
+      + (LOCAL ? group('', row('p-settings-pc', ICON.gear, 'More on this PC')) : '');
+    return { title: 'Settings', body: `<div class="set">${body}</div>` };
+  }
+  // a setting changed: show it now, then tell Ant
+  async function setLook(ch) {
+    if ('theme' in ch || 'accent' in ch || 'size' in ch) applyLook({ ...S.st.look, ...ch });
+    try { await api('POST', '/api/settings/look', ch); } catch (ex) { toast(ex.message, 'error'); applyLook(S.st.look); window.render(); }
+  }
+  document.addEventListener('change', async e => {
+    const el = e.target, k = el.dataset && el.dataset.set;
+    if (!k || !PHONE.matches || !el.closest('#main')) return;
+    if (el.type === 'checkbox') haptic();
+    if (k === 'push') {
+      try { await (el.checked ? pushOn() : pushOff()); } catch (ex) { toast(ex.message, 'error'); }
+      P.push = await pushState().catch(() => P.push);
+      window.render();
+      return;
+    }
+    if (k === 'town') {
+      const town = el.value.trim();
+      if (town === ((S.st.weather || {}).place || '')) return;
+      try { const r = await api('POST', '/api/settings/weather', { town }); Live.refresh(); toast(r.place ? `Weather from ${r.place}` : 'Saved'); } catch (ex) { toast(ex.message, 'error'); }
+      return;
+    }
+    if (el.tagName === 'SELECT') { const v = el.closest('.pick').querySelector('.row-v'); if (v) v.textContent = el.selectedOptions[0].textContent; }
+    setLook({ [k]: el.type === 'checkbox' ? SWITCH[k][el.checked ? 0 : 1] : el.value });
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.set === 'town') e.target.blur(); });
+
+  const VIEW = { today, hill: colony, goals, journal, goal: goalPage, settings };
 
   // ---------------------------------------------------------------- pages
 
@@ -361,6 +428,7 @@ const Phone = (() => {
   function barState(sec) {
     const sc = scrollerOf(sec), y = sc.scrollTop;
     const h = sec.querySelector('.ip-large'), b = sec.querySelector('.ip-bar');
+    sc.classList.toggle('top', y <= 0);
     sec.classList.toggle('scrolled', y > 2);
     sec.classList.toggle('titled', !h || y > h.offsetTop + h.offsetHeight - b.offsetHeight);
   }
@@ -404,7 +472,7 @@ const Phone = (() => {
     const key = keyOf(hash);
     const r = parseRoute(hash);
     let mode;
-    if (r.view !== 'goal' && P.tab !== r.view) {      // a tab's own page: that tab, back to its start
+    if (ROOT[r.view] && P.tab !== r.view) {      // a tab's own page: that tab, back to its start
       P.tab = r.view;
       P.stacks[r.view] = [hash];
       mode = 'switch';
@@ -423,6 +491,7 @@ const Phone = (() => {
     P.tab = tabOf(r.view);
     for (const t in ROOT) P.stacks[t] = [ROOT[t]];
     if (r.view === 'goal') P.stacks.goals.push(hash);
+    if (r.view === 'settings') P.stacks.today.push(hash);
   }
 
   function render() {
@@ -471,7 +540,7 @@ const Phone = (() => {
     renderOffline();
     mountHill();
     mount3d();
-    document.title = S.route.view === 'goal' ? `${titleOf(hash)} · Ant` : `${NAME[S.route.view] || 'Ant'} · Ant`;
+    document.title = `${titleOf(hash) || 'Ant'} · Ant`;
     if (S.modal && S.modal.refresh) S.modal.refresh();
   }
 
@@ -1020,6 +1089,12 @@ const Phone = (() => {
       nav(last(P.stacks[t]), 'replace');
     },
     'p-back': () => back(),
+    'p-accent': d => {
+      haptic();
+      document.querySelectorAll('#main .acc-b').forEach(b => { b.classList.toggle('on', b.dataset.v === d.v); b.setAttribute('aria-pressed', b.dataset.v === d.v); });
+      setLook({ accent: d.v });
+    },
+    'p-settings-pc': () => settingsModal(),
     'p-seg': d => nav(d.h, 'replace'),
     'p-task': d => { const t = S.I.task.get(+d.id); const items = t && taskMenu(t.id); if (items) actionSheet(items, t.title); },
     'p-goal': d => {
@@ -1059,6 +1134,26 @@ const Phone = (() => {
       });
     },
   });
+  // Settings on a phone: a page of its own, not the desktop form
+  const deskSettings = ACT.settings;
+  ACT.settings = d => { if (!PHONE.matches) return deskSettings(d); P.push = undefined; nav('#/settings'); };
+
+  // a prompt copied for Claude: on a phone the next step is the Claude app, so it is one tap away
+  const openClaude = () => {
+    for (const h of document.querySelectorAll('#modal-root .paste-hint, #modal-root .ef-paste > p')) {
+      if (h.textContent.trim() && !h.querySelector('.open-claude')) h.insertAdjacentHTML('beforeend', '<a class="open-claude" data-url="https://claude.ai/new" role="link" tabindex="0">Open Claude</a>');
+    }
+  };
+  for (const k of ['plan-claude', 'entry-claude', 'scene-claude', 'scene-copy']) {
+    const desk = ACT[k];
+    ACT[k] = async (d, el, e) => {
+      await desk(d, el, e);
+      if (!PHONE.matches) return;
+      openClaude();
+      setTimeout(openClaude, 600);        // the 3D sheet opens a moment after the copy
+    };
+  }
+
   // on a phone a step opens as a sheet over the path, instead of a panel beside it
   for (const k of ['select-ms', 'open-ms']) {
     const desk = ACT[k];
